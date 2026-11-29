@@ -38,6 +38,7 @@ import { AddGameDialog } from "@/features/imports/AddGameDialog";
 import { BulkImportDialog } from "@/features/imports/BulkImportDialog";
 import { ImportHistoryDialog } from "@/features/imports/ImportHistoryDialog";
 import { LinkedStoresDialog } from "@/features/imports/LinkedStoresDialog";
+import { SyncLinkedStoresConfirmDialog } from "@/features/imports/SyncLinkedStoresConfirmDialog";
 import {
   STORE_META,
   computeFacetCounts,
@@ -108,6 +109,7 @@ export function CatalogPage({
     );
   });
   const [showImportHistory, setShowImportHistory] = useState(false);
+  const [showSyncConfirmDialog, setShowSyncConfirmDialog] = useState(false);
   const [isSyncingAll, setIsSyncingAll] = useState(false);
 
   const library = useQuery(api.games.getLibrary);
@@ -402,7 +404,7 @@ export function CatalogPage({
     },
     onSyncAllLinkedStores: () => {
       setMobileNavOpen(false);
-      void handleSyncAllLinked();
+      setShowSyncConfirmDialog(true);
     },
     onOpenAddGame: () => {
       setMobileNavOpen(false);
@@ -901,6 +903,16 @@ export function CatalogPage({
       <ImportHistoryDialog
         open={showImportHistory}
         onOpenChange={setShowImportHistory}
+      />
+      <SyncLinkedStoresConfirmDialog
+        open={showSyncConfirmDialog}
+        onOpenChange={setShowSyncConfirmDialog}
+        linkedStores={linkedStores ?? []}
+        isSyncing={isSyncingAll}
+        onConfirm={() => {
+          setShowSyncConfirmDialog(false);
+          void handleSyncAllLinked();
+        }}
       />
     </div>
   );
