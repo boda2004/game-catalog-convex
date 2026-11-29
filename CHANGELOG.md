@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.1](https://github.com/boda2004/game-catalog-convex/compare/v2.7.0...v2.7.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* avoid OCC conflicts during concurrent store syncs and add store pruning helper ([#48](https://github.com/boda2004/game-catalog-convex/issues/48)) ([2c7bca1](https://github.com/boda2004/game-catalog-convex/commit/2c7bca15b3993469ddefdc1780b09f36cc5d2599))
+
 ## [2.7.0](https://github.com/boda2004/game-catalog-convex/compare/v2.6.1...v2.7.0) (2026-11-29)
 
 
