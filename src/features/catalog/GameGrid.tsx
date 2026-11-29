@@ -1,5 +1,6 @@
-import { Clock, Gamepad2, Star } from "lucide-react";
+import { Check, Clock, Gamepad2, Star, Unlink } from "lucide-react";
 import { motion } from "motion/react";
+import type { Id } from "../../../convex/_generated/dataModel";
 import {
   STATUS_META,
   STORE_META,
@@ -15,7 +16,10 @@ interface GameGridProps {
   games: LibraryGame[];
   selectedPlatforms: string[];
   selectedGenres: string[];
-  onSelectGame: (gameId: string) => void;
+  onSelectGame: (userGameId: string) => void;
+  selectionMode?: boolean;
+  selectedIds?: ReadonlySet<Id<"userGames">>;
+  onToggleSelect?: (userGameId: Id<"userGames">) => void;
 }
 
 export function GameGrid({
@@ -23,6 +27,9 @@ export function GameGrid({
   selectedPlatforms,
   selectedGenres,
   onSelectGame,
+  selectionMode = false,
+  selectedIds,
+  onToggleSelect,
 }: GameGridProps) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
@@ -30,12 +37,22 @@ export function GameGrid({
         const year = formatReleaseYear(game.released);
         const playtime = formatPlaytime(game.playtimeMinutes);
         const heroicTargets = getHeroicLaunchTargets(game);
+        const isSelectedForMerge = selectionMode && selectedIds?.has(game._id);
+
+        const handleCardActivate = () => {
+          if (selectionMode && onToggleSelect) {
+            onToggleSelect(game._id);
+          } else {
+            onSelectGame(game._id);
+          }
+        };
 
         return (
           <motion.div
             key={game._id}
             role="button"
             tabIndex={0}
+            aria-pressed={selectionMode ? Boolean(isSelectedForMerge) : undefined}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{
@@ -43,15 +60,20 @@ export function GameGrid({
               delay: Math.min(index * 0.02, 0.24),
               ease: [0.16, 1, 0.3, 1],
             }}
-            onClick={() => onSelectGame(game._id)}
+            onClick={handleCardActivate}
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget) return;
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                onSelectGame(game._id);
+                handleCardActivate();
               }
             }}
-            className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-[0_14px_34px_rgba(0,0,0,0.28)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/45"
+            className={cn(
+              "group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-surface text-left transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_34px_rgba(0,0,0,0.28)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/45",
+              isSelectedForMerge
+                ? "border-primary ring-2 ring-primary/40"
+                : "border-border-subtle hover:border-primary/45",
+            )}
           >
             {/* Cover Art */}
             <div className="relative aspect-[16/10] w-full overflow-hidden bg-surface-muted">
@@ -71,23 +93,43 @@ export function GameGrid({
               {/* Cinematic bottom vignette */}
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-black/15" />
 
-              {/* Top-left Status pill */}
-              {game.status && (
-                <span
-                  className={cn(
-                    "absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold backdrop-blur-md",
-                    STATUS_META[game.status].glassClass,
-                  )}
-                >
+              {/* Top-left Merge checkbox / Status pill / Unlinked indicator */}
+              <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
+                {selectionMode && (
                   <span
                     className={cn(
-                      "size-1.5 rounded-full",
-                      STATUS_META[game.status].dotClass,
+                      "flex size-6 items-center justify-center rounded-lg border backdrop-blur-md transition-colors",
+                      isSelectedForMerge
+                        ? "border-primary bg-primary text-white shadow-xs"
+                        : "border-white/40 bg-black/55 text-transparent",
                     )}
-                  />
-                  {STATUS_META[game.status].label}
-                </span>
-              )}
+                  >
+                    <Check className="size-3.5 stroke-[3]" />
+                  </span>
+                )}
+                {game.status && (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold backdrop-blur-md",
+                      STATUS_META[game.status].glassClass,
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "size-1.5 rounded-full",
+                        STATUS_META[game.status].dotClass,
+                      )}
+                    />
+                    {STATUS_META[game.status].label}
+                  </span>
+                )}
+                {game.rawgLinkState === "unlinked" && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-950/85 px-2 py-0.5 text-[10px] font-semibold text-amber-200 ring-1 ring-inset ring-amber-400/40 backdrop-blur-md">
+                    <Unlink className="size-2.5" />
+                    Unlinked
+                  </span>
+                )}
+              </div>
 
               {/* Top-right Ratings */}
               <div className="absolute right-3 top-3 flex items-center gap-1.5">

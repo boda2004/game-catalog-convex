@@ -20,6 +20,7 @@ export interface ImportJobItemRecord {
   queryName: string;
   status: "added" | "updated" | "not_found" | "failed";
   matchedGameName?: string;
+  unlinked?: boolean;
   error?: string;
 }
 
@@ -102,12 +103,18 @@ export function ImportProgressView({
                 <p className="truncate font-medium text-ink">
                   {item.queryName}
                 </p>
-                {item.matchedGameName &&
+                {item.unlinked ? (
+                  <p className="truncate text-xs text-amber-500">
+                    Imported unlinked (using store metadata — link to RAWG anytime)
+                  </p>
+                ) : (
+                  item.matchedGameName &&
                   item.matchedGameName !== item.queryName && (
                     <p className="truncate text-xs text-ink-muted">
                       Matched: {item.matchedGameName}
                     </p>
-                  )}
+                  )
+                )}
                 {item.error && (
                   <p className="truncate text-xs text-danger">{item.error}</p>
                 )}

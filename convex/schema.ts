@@ -1,9 +1,12 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
+  customGameMetadataValidator,
   gameStatusValidator,
   importJobTypeValidator,
   linkableStoreValidator,
+  rawgLinkStateValidator,
+  storeGameMetadataValidator,
   storeIdValidator,
 } from "./lib/domain";
 
@@ -45,12 +48,14 @@ const applicationTables = {
       searchField: "name",
     }),
 
-  // User library entries (many-to-many with user-specific metadata)
+  // User library entries (canonical catalog rows per user; RAWG link is optional)
   userGames: defineTable({
     userId: v.id("users"),
-    gameId: v.id("games"),
+    gameId: v.optional(v.id("games")),
+    rawgLinkState: v.optional(rawgLinkStateValidator),
+    customMetadata: v.optional(customGameMetadataValidator),
     addedAt: v.number(),
-    // Extensible store ownership list
+    // Extensible store ownership list (manual & synced)
     stores: v.optional(v.array(storeIdValidator)),
     // Optional personal tracking metadata
     status: v.optional(gameStatusValidator),
@@ -68,6 +73,25 @@ const applicationTables = {
     .index("by_user", ["userId"])
     .index("by_game", ["gameId"])
     .index("by_user_and_game", ["userId", "gameId"]),
+
+  // Per-user synced storefront entitlements (preserves manual relinks, unlinks, and merges across re-syncs)
+  userStoreItems: defineTable({
+    userId: v.id("users"),
+    userGameId: v.id("userGames"),
+    store: linkableStoreValidator,
+    externalId: v.string(),
+    storeTitle: v.string(),
+    storeImageUrl: v.optional(v.string()),
+    storeMetadata: v.optional(storeGameMetadataValidator),
+    playtimeMinutes: v.optional(v.number()),
+    steamAppId: v.optional(v.number()),
+    gogId: v.optional(v.string()),
+    epicAppName: v.optional(v.string()),
+    lastSyncedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_game", ["userGameId"])
+    .index("by_user_store_external", ["userId", "store", "externalId"]),
 
   userPreferences: defineTable({
     userId: v.id("users"),
@@ -113,7 +137,9 @@ const applicationTables = {
       v.literal("failed"),
     ),
     matchedGameId: v.optional(v.id("games")),
+    matchedUserGameId: v.optional(v.id("userGames")),
     matchedGameName: v.optional(v.string()),
+    unlinked: v.optional(v.boolean()),
     error: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_job", ["jobId"]),

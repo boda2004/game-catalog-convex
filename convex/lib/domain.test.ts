@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  RAWG_AUTO_MATCH_THRESHOLD,
   getEffectiveStores,
   mergeStores,
+  normalizeCoreGameName,
   normalizeGameName,
   normalizeStores,
+  scoreTitleSimilarity,
 } from "./domain";
 
 describe("normalizeGameName", () => {
@@ -55,5 +58,44 @@ describe("store helpers", () => {
       "epic",
       "other",
     ]);
+  });
+});
+
+describe("title similarity matching", () => {
+  it("strips edition suffixes to find core title", () => {
+    expect(normalizeCoreGameName("Control Ultimate Edition")).toBe("control");
+    expect(
+      normalizeCoreGameName("Batman: Arkham Asylum Game of the Year Edition"),
+    ).toBe("batman arkham asylum");
+  });
+
+  it("scores exact and edition variants above auto-match threshold", () => {
+    expect(
+      scoreTitleSimilarity("The Witcher® 3: Wild Hunt", "The Witcher 3: Wild Hunt"),
+    ).toBe(1);
+    expect(
+      scoreTitleSimilarity("Control Ultimate Edition", "Control"),
+    ).toBeGreaterThanOrEqual(RAWG_AUTO_MATCH_THRESHOLD);
+    expect(
+      scoreTitleSimilarity(
+        "Sid Meier's Civilization VI",
+        "Civilization VI",
+      ),
+    ).toBeGreaterThanOrEqual(RAWG_AUTO_MATCH_THRESHOLD);
+  });
+
+  it("rejects unrelated titles and sequel mismatches", () => {
+    expect(scoreTitleSimilarity("Darkwood", "Dark Souls")).toBeLessThan(
+      RAWG_AUTO_MATCH_THRESHOLD,
+    );
+    expect(scoreTitleSimilarity("Cyber Hook", "Cyberpunk 2077")).toBeLessThan(
+      RAWG_AUTO_MATCH_THRESHOLD,
+    );
+    expect(scoreTitleSimilarity("Portal 2", "Portal")).toBeLessThan(
+      RAWG_AUTO_MATCH_THRESHOLD,
+    );
+    expect(
+      scoreTitleSimilarity("Dark Souls III", "Dark Souls II"),
+    ).toBeLessThan(RAWG_AUTO_MATCH_THRESHOLD);
   });
 });

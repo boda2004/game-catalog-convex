@@ -103,6 +103,14 @@ describe("store provider auth parsers", () => {
               id: "item-control",
               title: "Control",
               namespace: "ns1",
+              description: "A supernatural third-person action adventure.",
+              developer: "Remedy Entertainment",
+              keyImages: [
+                {
+                  type: "DieselGameBoxWide",
+                  url: "https://cdn.example.com/control-wide.jpg",
+                },
+              ],
               categories: [{ path: "games" }],
             },
           }),
@@ -118,6 +126,11 @@ describe("store provider auth parsers", () => {
         namespace: "ns1",
         name: "Control",
         appName: "Calluna",
+        imageUrl: "https://cdn.example.com/control-wide.jpg",
+        storeMetadata: {
+          description: "A supernatural third-person action adventure.",
+          developers: ["Remedy Entertainment"],
+        },
       },
     ]);
   });

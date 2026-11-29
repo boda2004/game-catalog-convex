@@ -1,4 +1,9 @@
-import { normalizeGameName, type NormalizedGameInput } from "../lib/domain";
+import {
+  normalizeGameName,
+  RAWG_AUTO_MATCH_THRESHOLD,
+  scoreTitleSimilarity,
+  type NormalizedGameInput,
+} from "../lib/domain";
 
 export interface RawgSearchResult {
   rawgId: number;
@@ -202,8 +207,20 @@ export async function searchAndFetchBestRawgGame(
   const results = await searchRawgGames(gameName, apiKey, 5);
   if (results.length === 0) return null;
 
-  const target = normalizeGameName(gameName);
-  const exact = results.find((item) => normalizeGameName(item.name) === target);
-  const chosen = exact ?? results[0];
-  return await fetchRawgGameDetails(chosen.rawgId, apiKey, extra);
+  let best: RawgSearchResult | null = null;
+  let bestScore = -1;
+
+  for (const item of results) {
+    const score = scoreTitleSimilarity(gameName, item.name);
+    if (score > bestScore) {
+      bestScore = score;
+      best = item;
+    }
+  }
+
+  if (!best || bestScore < RAWG_AUTO_MATCH_THRESHOLD) {
+    return null;
+  }
+
+  return await fetchRawgGameDetails(best.rawgId, apiKey, extra);
 }
