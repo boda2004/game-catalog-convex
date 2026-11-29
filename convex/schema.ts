@@ -73,7 +73,9 @@ const applicationTables = {
   })
     .index("by_user", ["userId"])
     .index("by_game", ["gameId"])
-    .index("by_user_and_game", ["userId", "gameId"]),
+    .index("by_user_and_game", ["userId", "gameId"])
+    .index("by_user_and_gog_id", ["userId", "gogId"])
+    .index("by_user_and_epic_app", ["userId", "epicAppName"]),
 
   // Per-user synced storefront entitlements (preserves manual relinks, unlinks, and merges across re-syncs)
   userStoreItems: defineTable({
