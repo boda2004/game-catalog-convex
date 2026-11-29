@@ -1,7 +1,14 @@
+import type { StoreGameMetadata } from "../lib/domain";
+
 export interface SteamOwnedGame {
   appid: number;
   name: string;
   playtimeMinutes: number;
+  imageUrl: string;
+}
+
+export function getSteamHeaderImageUrl(appId: number): string {
+  return `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`;
 }
 
 export interface SteamPlayerSummary {
@@ -171,8 +178,113 @@ export async function fetchSteamOwnedGames(
       name,
       playtimeMinutes:
         typeof entry.playtime_forever === "number" ? entry.playtime_forever : 0,
+      imageUrl: getSteamHeaderImageUrl(entry.appid),
     });
   }
 
   return games;
+}
+
+interface SteamAppDetailsResponse {
+  [appId: string]: {
+    success?: boolean;
+    data?: {
+      name?: string;
+      header_image?: string;
+      short_description?: string;
+      about_the_game?: string;
+      website?: string | null;
+      developers?: string[];
+      publishers?: string[];
+      platforms?: { windows?: boolean; mac?: boolean; linux?: boolean };
+      genres?: Array<{ description?: string }>;
+      metacritic?: { score?: number };
+      release_date?: { coming_soon?: boolean; date?: string };
+    };
+  };
+}
+
+function stripHtmlToText(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+  return cleaned || undefined;
+}
+
+function normalizeStoreReleaseDate(raw?: string): string | undefined {
+  if (!raw?.trim()) return undefined;
+  const parsed = new Date(raw.trim());
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  return parsed.toISOString().slice(0, 10);
+}
+
+/**
+ * Fetches rich storefront metadata from Steam's public Store API for unlinked
+ * or unmatched Steam titles (no API key required).
+ */
+export async function fetchSteamAppDetails(
+  appId: number,
+): Promise<{ imageUrl?: string; metadata: StoreGameMetadata } | null> {
+  try {
+    const res = await fetch(
+      `https://store.steampowered.com/api/appdetails?appids=${encodeURIComponent(String(appId))}&l=english`,
+      { signal: AbortSignal.timeout(12_000) },
+    );
+    if (!res.ok) return null;
+    const json = (await res.json()) as SteamAppDetailsResponse;
+    const entry = json[String(appId)];
+    if (!entry?.success || !entry.data) return null;
+
+    const d = entry.data;
+    const platforms: string[] = [];
+    if (d.platforms?.windows) platforms.push("PC");
+    if (d.platforms?.mac) platforms.push("macOS");
+    if (d.platforms?.linux) platforms.push("Linux");
+
+    const genres = (d.genres ?? [])
+      .map((g) => g.description?.trim())
+      .filter((g): g is string => Boolean(g));
+    const developers = (d.developers ?? [])
+      .map((v) => v.trim())
+      .filter(Boolean);
+    const publishers = (d.publishers ?? [])
+      .map((v) => v.trim())
+      .filter(Boolean);
+
+    const metadata: StoreGameMetadata = {
+      ...(stripHtmlToText(d.short_description || d.about_the_game)
+        ? { description: stripHtmlToText(d.short_description || d.about_the_game) }
+        : {}),
+      ...(normalizeStoreReleaseDate(d.release_date?.date)
+        ? { released: normalizeStoreReleaseDate(d.release_date?.date) }
+        : {}),
+      ...(platforms.length > 0 ? { platforms } : {}),
+      ...(genres.length > 0 ? { genres } : {}),
+      ...(developers.length > 0 ? { developers } : {}),
+      ...(publishers.length > 0 ? { publishers } : {}),
+      ...(typeof d.metacritic?.score === "number"
+        ? { metacritic: d.metacritic.score }
+        : {}),
+      ...(d.website?.trim() ? { website: d.website.trim() } : {}),
+    };
+
+    return {
+      imageUrl: d.header_image?.trim() || getSteamHeaderImageUrl(appId),
+      metadata,
+    };
+  } catch {
+    return null;
+  }
 }

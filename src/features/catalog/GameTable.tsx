@@ -1,5 +1,6 @@
-import { ArrowDown, ArrowUp, Gamepad2, Star } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Gamepad2, Star, Unlink } from "lucide-react";
 import type { ReactNode } from "react";
+import type { Id } from "../../../convex/_generated/dataModel";
 import {
   STATUS_META,
   STORE_META,
@@ -24,7 +25,10 @@ interface GameTableProps {
   onSortChange: (field: SortField, order: SortOrder) => void;
   onTogglePlatform: (platform: string) => void;
   onToggleGenre: (genre: string) => void;
-  onSelectGame: (gameId: string) => void;
+  onSelectGame: (userGameId: string) => void;
+  selectionMode?: boolean;
+  selectedIds?: ReadonlySet<Id<"userGames">>;
+  onToggleSelect?: (userGameId: Id<"userGames">) => void;
 }
 
 interface ColumnConfig {
@@ -46,6 +50,9 @@ export function GameTable({
   onTogglePlatform,
   onToggleGenre,
   onSelectGame,
+  selectionMode = false,
+  selectedIds,
+  onToggleSelect,
 }: GameTableProps) {
   const allColumns: ColumnConfig[] = [
     {
@@ -55,6 +62,18 @@ export function GameTable({
       nowrap: false,
       render: (game) => (
         <div className="flex min-w-[230px] items-center gap-3">
+          {selectionMode && (
+            <span
+              className={cn(
+                "flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors",
+                selectedIds?.has(game._id)
+                  ? "border-primary bg-primary text-white"
+                  : "border-border-strong bg-surface text-transparent",
+              )}
+            >
+              <Check className="size-3 stroke-[3]" />
+            </span>
+          )}
           <div className="h-10 w-16 shrink-0 overflow-hidden rounded-lg border border-border-subtle bg-surface-muted">
             {game.backgroundImage ? (
               <img
@@ -69,9 +88,17 @@ export function GameTable({
               </div>
             )}
           </div>
-          <span className="font-display text-sm font-bold text-ink group-hover:text-primary">
-            {game.name}
-          </span>
+          <div className="min-w-0">
+            <span className="font-display text-sm font-bold text-ink group-hover:text-primary">
+              {game.name}
+            </span>
+            {game.rawgLinkState === "unlinked" && (
+              <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 ring-1 ring-inset ring-amber-500/30 [html[data-theme='dark']_&]:text-amber-300">
+                <Unlink className="size-2.5" />
+                Unlinked
+              </span>
+            )}
+          </div>
         </div>
       ),
     },
@@ -361,25 +388,40 @@ export function GameTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-border-subtle/70">
-            {games.map((game) => (
-              <tr
-                key={game._id}
-                onClick={() => onSelectGame(game._id)}
-                className="group cursor-pointer transition-colors hover:bg-surface-subtle/70"
-              >
-                {visibleColumns.map((col) => (
-                  <td
-                    key={col.id}
-                    className={cn(
-                      "px-4 py-3 text-sm",
-                      col.nowrap && "whitespace-nowrap",
-                    )}
-                  >
-                    {col.render(game)}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {games.map((game) => {
+              const isSelectedForMerge =
+                selectionMode && selectedIds?.has(game._id);
+              return (
+                <tr
+                  key={game._id}
+                  onClick={() => {
+                    if (selectionMode && onToggleSelect) {
+                      onToggleSelect(game._id);
+                    } else {
+                      onSelectGame(game._id);
+                    }
+                  }}
+                  className={cn(
+                    "group cursor-pointer transition-colors",
+                    isSelectedForMerge
+                      ? "bg-primary-soft/30 hover:bg-primary-soft/45"
+                      : "hover:bg-surface-subtle/70",
+                  )}
+                >
+                  {visibleColumns.map((col) => (
+                    <td
+                      key={col.id}
+                      className={cn(
+                        "px-4 py-3 text-sm",
+                        col.nowrap && "whitespace-nowrap",
+                      )}
+                    >
+                      {col.render(game)}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

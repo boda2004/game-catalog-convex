@@ -4,6 +4,7 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import {
   ChevronDown,
   Gamepad2,
+  GitMerge,
   History,
   LayoutGrid,
   Link2,
@@ -57,6 +58,7 @@ import { FilterBar } from "./FilterBar";
 import { GameDetailDialog } from "./GameDetailDialog";
 import { GameGrid } from "./GameGrid";
 import { GameTable } from "./GameTable";
+import { MergeGamesDialog } from "./MergeGamesDialog";
 import { PaginationControls } from "./PaginationControls";
 
 const DEFAULT_VISIBLE_FIELDS = [
@@ -111,6 +113,13 @@ export function CatalogPage({
   const [showImportHistory, setShowImportHistory] = useState(false);
   const [showSyncConfirmDialog, setShowSyncConfirmDialog] = useState(false);
   const [isSyncingAll, setIsSyncingAll] = useState(false);
+  const [mergeSelectionMode, setMergeSelectionMode] = useState(false);
+  const [selectedMergeIds, setSelectedMergeIds] = useState<Id<"userGames">[]>(
+    [],
+  );
+  const [mergeDialogIds, setMergeDialogIds] = useState<
+    Id<"userGames">[] | null
+  >(null);
 
   const library = useQuery(api.games.getLibrary);
   const preferences = useQuery(api.games.getPreferences);
@@ -179,6 +188,7 @@ export function CatalogPage({
     clearGenres,
     clearStores,
     clearStatuses,
+    toggleUnlinkedOnly,
     clearAllFilters,
     setSort,
     setPage,
@@ -254,10 +264,32 @@ export function CatalogPage({
   const ownedByRawgId = useMemo(() => {
     const map = new Map<number, LibraryGame>();
     for (const game of library?.games ?? []) {
-      map.set(game.rawgId, game);
+      if (game.rawgId !== undefined) {
+        map.set(game.rawgId, game);
+      }
     }
     return map;
   }, [library?.games]);
+
+  const selectedMergeIdSet = useMemo(
+    () => new Set<Id<"userGames">>(selectedMergeIds),
+    [selectedMergeIds],
+  );
+
+  const toggleMergeSelectionMode = useCallback(() => {
+    setMergeSelectionMode((prev) => {
+      if (prev) setSelectedMergeIds([]);
+      return !prev;
+    });
+  }, []);
+
+  const toggleSelectForMerge = useCallback((userGameId: Id<"userGames">) => {
+    setSelectedMergeIds((prev) =>
+      prev.includes(userGameId)
+        ? prev.filter((id) => id !== userGameId)
+        : [...prev, userGameId],
+    );
+  }, []);
 
   const totalPlaytimeMinutes = useMemo(
     () =>
@@ -276,6 +308,7 @@ export function CatalogPage({
         genres: urlState.genres,
         stores: urlState.stores,
         statuses: urlState.statuses,
+        unlinkedOnly: urlState.unlinkedOnly,
       }),
     [
       library?.games,
@@ -284,6 +317,7 @@ export function CatalogPage({
       urlState.genres,
       urlState.stores,
       urlState.statuses,
+      urlState.unlinkedOnly,
     ],
   );
 
@@ -295,6 +329,7 @@ export function CatalogPage({
         genres: urlState.genres,
         stores: urlState.stores,
         statuses: urlState.statuses,
+        unlinkedOnly: urlState.unlinkedOnly,
         sortBy: urlState.sortBy,
         sortOrder: urlState.sortOrder,
       }),
@@ -305,6 +340,7 @@ export function CatalogPage({
       urlState.genres,
       urlState.stores,
       urlState.statuses,
+      urlState.unlinkedOnly,
       urlState.sortBy,
       urlState.sortOrder,
     ],
@@ -374,6 +410,7 @@ export function CatalogPage({
     urlState.genres.length +
     urlState.stores.length +
     urlState.statuses.length +
+    (urlState.unlinkedOnly ? 1 : 0) +
     (urlState.q.trim() ? 1 : 0);
 
   const sidebarProps = {
@@ -770,11 +807,14 @@ export function CatalogPage({
                   selectedGenres={urlState.genres}
                   selectedStores={urlState.stores}
                   selectedStatuses={urlState.statuses}
+                  unlinkedCount={library.stats.unlinked}
+                  unlinkedOnly={urlState.unlinkedOnly}
                   hasActiveFilters={activeFilterCount > 0}
                   onTogglePlatform={togglePlatform}
                   onToggleGenre={toggleGenre}
                   onToggleStore={toggleStore}
                   onToggleStatus={toggleStatus}
+                  onToggleUnlinkedOnly={toggleUnlinkedOnly}
                   onClearPlatforms={clearPlatforms}
                   onClearGenres={clearGenres}
                   onClearStores={clearStores}
@@ -782,6 +822,9 @@ export function CatalogPage({
                   onClearAllFilters={clearAllFilters}
                   visibleFields={visibleFields}
                   onToggleFieldVisibility={handleToggleFieldVisibility}
+                  canMerge={library.stats.total >= 2}
+                  mergeSelectionMode={mergeSelectionMode}
+                  onToggleMergeSelectionMode={toggleMergeSelectionMode}
                 />
 
                 <FilterBar
@@ -847,6 +890,9 @@ export function CatalogPage({
                   selectedPlatforms={urlState.platforms}
                   selectedGenres={urlState.genres}
                   onSelectGame={setSelectedGameId}
+                  selectionMode={mergeSelectionMode}
+                  selectedIds={selectedMergeIdSet}
+                  onToggleSelect={toggleSelectForMerge}
                 />
               ) : (
                 <GameTable
@@ -860,6 +906,9 @@ export function CatalogPage({
                   onTogglePlatform={togglePlatform}
                   onToggleGenre={toggleGenre}
                   onSelectGame={setSelectedGameId}
+                  selectionMode={mergeSelectionMode}
+                  selectedIds={selectedMergeIdSet}
+                  onToggleSelect={toggleSelectForMerge}
                 />
               )}
 
@@ -882,10 +931,62 @@ export function CatalogPage({
         </footer>
       </div>
 
+      {/* Floating multi-select merge bar */}
+      {mergeSelectionMode && (
+        <div className="fixed inset-x-0 bottom-5 z-40 flex justify-center px-4 pointer-events-none">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-2xl border border-primary/40 bg-surface-elevated/95 px-4 py-2.5 shadow-2xl backdrop-blur-md">
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+              <GitMerge className="size-4 text-primary" />
+              {selectedMergeIds.length === 0
+                ? "Select 2 or more duplicate entries to merge"
+                : `${selectedMergeIds.length} ${selectedMergeIds.length === 1 ? "game" : "games"} selected`}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={selectedMergeIds.length < 2}
+                onClick={() => setMergeDialogIds(selectedMergeIds)}
+              >
+                <GitMerge className="size-3.5" />
+                Merge selected
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setMergeSelectionMode(false);
+                  setSelectedMergeIds([]);
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modals */}
       <GameDetailDialog
-        gameId={urlState.gameId as Id<"games"> | null}
+        userGameId={urlState.gameId as Id<"userGames"> | null}
         onClose={() => setSelectedGameId(null)}
+        onSelectUserGame={(id) => setSelectedGameId(id)}
+        onRequestMerge={(id) => setMergeDialogIds([id])}
+      />
+      <MergeGamesDialog
+        open={mergeDialogIds !== null}
+        onOpenChange={(open) => {
+          if (!open) setMergeDialogIds(null);
+        }}
+        allGames={library?.games ?? []}
+        initialSelectedIds={mergeDialogIds ?? []}
+        onMerged={(targetUserGameId) => {
+          setMergeSelectionMode(false);
+          setSelectedMergeIds([]);
+          if (urlState.gameId) {
+            setSelectedGameId(targetUserGameId);
+          }
+        }}
       />
       <AddGameDialog
         open={showAddDialog}

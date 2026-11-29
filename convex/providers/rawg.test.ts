@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { normalizeRawgGame, normalizeRawgSearchItem } from "./rawg";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  normalizeRawgGame,
+  normalizeRawgSearchItem,
+  searchAndFetchBestRawgGame,
+} from "./rawg";
 
 describe("normalizeRawgGame", () => {
   it("normalizes a complete RAWG game payload with steamAppId and normalizedName", () => {
@@ -114,5 +118,87 @@ describe("normalizeRawgGame", () => {
       platforms: ["PC"],
       genres: ["Indie"],
     });
+  });
+});
+
+describe("searchAndFetchBestRawgGame confidence threshold", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("returns null instead of blindly choosing results[0] when RAWG returns unrelated games", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          results: [
+            {
+              id: 999,
+              name: "Totally Different Game",
+              slug: "totally-different-game",
+              platforms: [],
+              genres: [],
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    const match = await searchAndFetchBestRawgGame(
+      "My Obscure Store Indie",
+      "fake-key",
+    );
+    expect(match).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("picks the highest-confidence match even when edition suffixes differ", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            results: [
+              {
+                id: 100,
+                name: "Control 2",
+                slug: "control-2",
+                platforms: [],
+                genres: [],
+              },
+              {
+                id: 58175,
+                name: "Control",
+                slug: "control",
+                platforms: [],
+                genres: [],
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 58175,
+            name: "Control",
+            slug: "control",
+            platforms: [{ platform: { name: "PC" } }],
+            genres: [{ name: "Action" }],
+            developers: [],
+            publishers: [],
+            tags: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const match = await searchAndFetchBestRawgGame(
+      "Control Ultimate Edition",
+      "fake-key",
+    );
+    expect(match?.rawgId).toBe(58175);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

@@ -14,6 +14,7 @@ import {
   LINKABLE_STORES,
   linkableStoreValidator,
   type LinkableStoreId,
+  type StoreGameMetadata,
   type StoreId,
 } from "./lib/domain";
 import {
@@ -571,10 +572,14 @@ async function runSingleStoreSync(
   try {
     let queue: Array<{
       queryName: string;
+      store?: LinkableStoreId;
+      externalId?: string;
       steamAppId?: number;
       gogId?: string;
       epicAppName?: string;
       playtimeMinutes?: number;
+      storeImageUrl?: string;
+      storeMetadata?: StoreGameMetadata;
     }> = [];
 
     if (store === "steam") {
@@ -588,8 +593,11 @@ async function runSingleStoreSync(
       );
       queue = ownedGames.map((game) => ({
         queryName: game.name,
+        store: "steam" as const,
+        externalId: String(game.appid),
         steamAppId: game.appid,
         playtimeMinutes: game.playtimeMinutes,
+        storeImageUrl: game.imageUrl,
       }));
     } else if (store === "gog") {
       let accessToken = linked.accessToken;
@@ -640,7 +648,11 @@ async function runSingleStoreSync(
 
       queue = ownedGames.map((game) => ({
         queryName: game.name,
+        store: "gog" as const,
+        externalId: String(game.gogId),
         gogId: String(game.gogId),
+        storeImageUrl: game.imageUrl,
+        storeMetadata: game.storeMetadata,
       }));
     } else {
       let accessToken = linked.accessToken;
@@ -693,7 +705,12 @@ async function runSingleStoreSync(
 
       queue = ownedGames.map((game) => ({
         queryName: game.name,
+        store: "epic" as const,
+        externalId:
+          game.appName?.trim() || `${game.namespace}:${game.catalogItemId}`,
         epicAppName: game.appName,
+        storeImageUrl: game.imageUrl,
+        storeMetadata: game.storeMetadata,
       }));
     }
 

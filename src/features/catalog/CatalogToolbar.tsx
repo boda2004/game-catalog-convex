@@ -4,11 +4,13 @@ import {
   ArrowUpDown,
   CircleDot,
   Columns3,
+  GitMerge,
   LayoutGrid,
   Monitor,
   Store,
   Table2,
   Tag,
+  Unlink,
   X,
 } from "lucide-react";
 import { MultiSelectFilter } from "@/components/ui/MultiSelectFilter";
@@ -44,11 +46,14 @@ interface CatalogToolbarProps {
   selectedGenres: string[];
   selectedStores: StoreFilter[];
   selectedStatuses: GameStatus[];
+  unlinkedCount: number;
+  unlinkedOnly: boolean;
   hasActiveFilters: boolean;
   onTogglePlatform: (platform: string) => void;
   onToggleGenre: (genre: string) => void;
   onToggleStore: (store: StoreFilter) => void;
   onToggleStatus: (status: GameStatus) => void;
+  onToggleUnlinkedOnly: () => void;
   onClearPlatforms: () => void;
   onClearGenres: () => void;
   onClearStores: () => void;
@@ -56,6 +61,9 @@ interface CatalogToolbarProps {
   onClearAllFilters: () => void;
   visibleFields: string[];
   onToggleFieldVisibility: (field: string) => void;
+  canMerge: boolean;
+  mergeSelectionMode: boolean;
+  onToggleMergeSelectionMode: () => void;
 }
 
 export function CatalogToolbar({
@@ -72,11 +80,14 @@ export function CatalogToolbar({
   selectedGenres,
   selectedStores,
   selectedStatuses,
+  unlinkedCount,
+  unlinkedOnly,
   hasActiveFilters,
   onTogglePlatform,
   onToggleGenre,
   onToggleStore,
   onToggleStatus,
+  onToggleUnlinkedOnly,
   onClearPlatforms,
   onClearGenres,
   onClearStores,
@@ -84,6 +95,9 @@ export function CatalogToolbar({
   onClearAllFilters,
   visibleFields,
   onToggleFieldVisibility,
+  canMerge,
+  mergeSelectionMode,
+  onToggleMergeSelectionMode,
 }: CatalogToolbarProps) {
   const sortDirectionLabel =
     sortOrder === "asc"
@@ -154,6 +168,26 @@ export function CatalogToolbar({
           sortByCount
         />
 
+        {(unlinkedCount > 0 || unlinkedOnly) && (
+          <button
+            type="button"
+            aria-pressed={unlinkedOnly}
+            onClick={onToggleUnlinkedOnly}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+              unlinkedOnly
+                ? "border-amber-500/50 bg-amber-500/15 text-amber-600 [html[data-theme='dark']_&]:text-amber-300"
+                : "border-border-strong/80 bg-surface-elevated text-ink-secondary hover:bg-surface-muted/70 hover:text-ink",
+            )}
+          >
+            <Unlink className="size-3.5" />
+            <span>Unlinked</span>
+            <span className="rounded bg-black/10 px-1 py-0.5 font-mono text-[10px] tabular-nums [html[data-theme='dark']_&]:bg-white/10">
+              {unlinkedCount}
+            </span>
+          </button>
+        )}
+
         {hasActiveFilters && (
           <button
             type="button"
@@ -166,8 +200,27 @@ export function CatalogToolbar({
         )}
       </div>
 
-      {/* Right: Unified Sort Control, Columns, Mobile View Switcher */}
+      {/* Right: Merge mode, Sort Control, Columns, Mobile View Switcher */}
       <div className="flex flex-wrap items-center gap-2">
+        {canMerge && (
+          <Tooltip content="Select duplicate rows across stores to merge them into one entry">
+            <button
+              type="button"
+              aria-pressed={mergeSelectionMode}
+              onClick={onToggleMergeSelectionMode}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors",
+                mergeSelectionMode
+                  ? "border-primary bg-primary text-white shadow-xs"
+                  : "border-border-strong/80 bg-surface-elevated text-ink-secondary hover:bg-surface-muted/70 hover:text-ink",
+              )}
+            >
+              <GitMerge className="size-3.5" />
+              <span>{mergeSelectionMode ? "Done selecting" : "Merge"}</span>
+            </button>
+          </Tooltip>
+        )}
+
         {/* Fused Sort field + direction control */}
         <div className="inline-flex items-center rounded-lg border border-border-strong/80 bg-surface-elevated">
           <Select

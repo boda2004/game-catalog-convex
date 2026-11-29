@@ -11,21 +11,30 @@ import { requireUserId } from "./lib/auth";
 import {
   importJobTypeValidator,
   LINKABLE_STORE_SET,
+  linkableStoreValidator,
   normalizeGameName,
   normalizeStores,
+  storeGameMetadataValidator,
   storeIdValidator,
 } from "./lib/domain";
+import { mergeStoreMetadata, type StoreEntitlementInput } from "./lib/userGames";
+import { fetchGogProductDetails } from "./providers/gog";
 import { searchAndFetchBestRawgGame } from "./providers/rawg";
+import { fetchSteamAppDetails, getSteamHeaderImageUrl } from "./providers/steam";
 
 const CHUNK_SIZE = 5;
 const MAX_CONCURRENCY = 2;
 
 const importQueueItemValidator = v.object({
   queryName: v.string(),
+  store: v.optional(linkableStoreValidator),
+  externalId: v.optional(v.string()),
   steamAppId: v.optional(v.number()),
   gogId: v.optional(v.string()),
   epicAppName: v.optional(v.string()),
   playtimeMinutes: v.optional(v.number()),
+  storeImageUrl: v.optional(v.string()),
+  storeMetadata: v.optional(storeGameMetadataValidator),
 });
 
 const importJobSummaryValidator = v.object({
@@ -59,7 +68,9 @@ const importJobItemValidator = v.object({
     v.literal("failed"),
   ),
   matchedGameId: v.optional(v.id("games")),
+  matchedUserGameId: v.optional(v.id("userGames")),
   matchedGameName: v.optional(v.string()),
+  unlinked: v.optional(v.boolean()),
   error: v.optional(v.string()),
   createdAt: v.number(),
 });
@@ -132,7 +143,9 @@ export const getImportJobDetail = query({
         steamAppId: item.steamAppId,
         status: item.status,
         matchedGameId: item.matchedGameId,
+        matchedUserGameId: item.matchedUserGameId,
         matchedGameName: item.matchedGameName,
+        unlinked: item.unlinked,
         error: item.error,
         createdAt: item.createdAt,
       })),
@@ -193,7 +206,9 @@ export const recordChunkResultsInternal = internalMutation({
           v.literal("failed"),
         ),
         matchedGameId: v.optional(v.id("games")),
+        matchedUserGameId: v.optional(v.id("userGames")),
         matchedGameName: v.optional(v.string()),
+        unlinked: v.optional(v.boolean()),
         error: v.optional(v.string()),
       }),
     ),
@@ -217,7 +232,9 @@ export const recordChunkResultsInternal = internalMutation({
         steamAppId: item.steamAppId,
         status: item.status,
         matchedGameId: item.matchedGameId,
+        matchedUserGameId: item.matchedUserGameId,
         matchedGameName: item.matchedGameName,
+        unlinked: item.unlinked,
         error: item.error,
         createdAt: now,
       });
@@ -355,28 +372,107 @@ export const processImportChunk = internalAction({
       steamAppId?: number;
       status: "added" | "updated" | "not_found" | "failed";
       matchedGameId?: Id<"games">;
+      matchedUserGameId?: Id<"userGames">;
       matchedGameName?: string;
+      unlinked?: boolean;
       error?: string;
     };
 
     const outcomes: ChunkOutcome[] = new Array(currentChunk.length);
     let cursor = 0;
 
+    function buildStoreEntitlement(
+      item: (typeof currentChunk)[number],
+    ): StoreEntitlementInput | undefined {
+      if (item.store && item.externalId) {
+        return {
+          store: item.store,
+          externalId: item.externalId,
+          storeTitle: item.queryName,
+          storeImageUrl:
+            item.storeImageUrl ??
+            (item.store === "steam" && item.steamAppId !== undefined
+              ? getSteamHeaderImageUrl(item.steamAppId)
+              : undefined),
+          storeMetadata: item.storeMetadata,
+          playtimeMinutes: item.playtimeMinutes,
+          steamAppId: item.steamAppId,
+          gogId: item.gogId,
+          epicAppName: item.epicAppName,
+        };
+      }
+      if (item.steamAppId !== undefined) {
+        return {
+          store: "steam",
+          externalId: String(item.steamAppId),
+          storeTitle: item.queryName,
+          storeImageUrl:
+            item.storeImageUrl ?? getSteamHeaderImageUrl(item.steamAppId),
+          storeMetadata: item.storeMetadata,
+          playtimeMinutes: item.playtimeMinutes,
+          steamAppId: item.steamAppId,
+        };
+      }
+      if (item.gogId) {
+        return {
+          store: "gog",
+          externalId: item.gogId,
+          storeTitle: item.queryName,
+          storeImageUrl: item.storeImageUrl,
+          storeMetadata: item.storeMetadata,
+          gogId: item.gogId,
+        };
+      }
+      if (item.epicAppName) {
+        return {
+          store: "epic",
+          externalId: item.epicAppName,
+          storeTitle: item.queryName,
+          storeImageUrl: item.storeImageUrl,
+          storeMetadata: item.storeMetadata,
+          epicAppName: item.epicAppName,
+        };
+      }
+      return undefined;
+    }
+
     async function runWorker(): Promise<void> {
       while (cursor < currentChunk.length) {
         const index = cursor;
         cursor += 1;
         const item = currentChunk[index];
+        const storeItem = buildStoreEntitlement(item);
 
         try {
-          // 1. Check shared local catalog cache first (0 RAWG calls on hit)
+          // 1. Check per-user store entitlement FIRST (preserves manual relinks, unlinks, and merges)
+          if (storeItem) {
+            const existingSync = await ctx.runMutation(
+              internal.gamesInternal.syncExistingStoreItemInternal,
+              {
+                userId: args.userId,
+                storeItem,
+              },
+            );
+
+            if (existingSync) {
+              outcomes[index] = {
+                queryName: item.queryName,
+                steamAppId: item.steamAppId,
+                status: "updated",
+                matchedGameId: existingSync.matchedGameId,
+                matchedUserGameId: existingSync.userGameId,
+                matchedGameName: existingSync.matchedGameName,
+                unlinked: existingSync.unlinked,
+              };
+              continue;
+            }
+          }
+
+          // 2. Check shared local catalog cache by exact normalized title (0 RAWG calls on hit)
           const cached = await ctx.runQuery(
             internal.gamesInternal.findLocalGameMatch,
             {
               name: item.queryName,
-              steamAppId: item.steamAppId,
-              gogId: item.gogId,
-              epicAppName: item.epicAppName,
             },
           );
 
@@ -386,12 +482,12 @@ export const processImportChunk = internalAction({
               {
                 userId: args.userId,
                 gameId: cached._id,
-                steamAppId: item.steamAppId,
                 gogId: item.gogId,
                 epicAppName: item.epicAppName,
                 stores: args.stores,
                 storeMergeMode: "merge",
                 playtimeMinutes: item.playtimeMinutes,
+                storeItem,
               },
             );
             outcomes[index] = {
@@ -399,28 +495,77 @@ export const processImportChunk = internalAction({
               steamAppId: item.steamAppId,
               status: linkOutcome.alreadyOwned ? "updated" : "added",
               matchedGameId: cached._id,
+              matchedUserGameId: linkOutcome.userGameId,
               matchedGameName: cached.name,
+              unlinked: false,
             };
             continue;
           }
 
-          // 2. Fallback to RAWG lookup + full detail fetch
+          // 3. Confidence-checked RAWG lookup + full detail fetch
           const fetched = await searchAndFetchBestRawgGame(
             item.queryName,
             rawgApiKey as string,
-            {
-              steamAppId: item.steamAppId,
-              gogId: item.gogId,
-              epicAppName: item.epicAppName,
-            },
           );
 
           if (!fetched) {
+            // For synced storefronts, import as an unlinked entry with store fallback metadata
+            // instead of dropping the game or forcing an unrelated RAWG match.
+            if (storeItem) {
+              let enrichedStoreItem: StoreEntitlementInput = storeItem;
+              if (
+                storeItem.store === "steam" &&
+                storeItem.steamAppId !== undefined
+              ) {
+                const details = await fetchSteamAppDetails(storeItem.steamAppId);
+                if (details) {
+                  enrichedStoreItem = {
+                    ...storeItem,
+                    storeImageUrl: details.imageUrl ?? storeItem.storeImageUrl,
+                    storeMetadata: mergeStoreMetadata(
+                      storeItem.storeMetadata,
+                      details.metadata,
+                    ),
+                  };
+                }
+              } else if (storeItem.store === "gog" && storeItem.gogId) {
+                const details = await fetchGogProductDetails(storeItem.gogId);
+                if (details) {
+                  enrichedStoreItem = {
+                    ...storeItem,
+                    storeImageUrl: details.imageUrl ?? storeItem.storeImageUrl,
+                    storeMetadata: mergeStoreMetadata(
+                      storeItem.storeMetadata,
+                      details.metadata,
+                    ),
+                  };
+                }
+              }
+
+              const unlinkedOutcome = await ctx.runMutation(
+                internal.gamesInternal.upsertUnlinkedStoreGameInternal,
+                {
+                  userId: args.userId,
+                  storeItem: enrichedStoreItem,
+                  stores: args.stores,
+                },
+              );
+              outcomes[index] = {
+                queryName: item.queryName,
+                steamAppId: item.steamAppId,
+                status: unlinkedOutcome.alreadyOwned ? "updated" : "added",
+                matchedUserGameId: unlinkedOutcome.userGameId,
+                matchedGameName: item.queryName,
+                unlinked: true,
+              };
+              continue;
+            }
+
             outcomes[index] = {
               queryName: item.queryName,
               steamAppId: item.steamAppId,
               status: "not_found",
-              error: "No matching game found on RAWG",
+              error: "No confident RAWG match found",
             };
             continue;
           }
@@ -435,6 +580,7 @@ export const processImportChunk = internalAction({
               playtimeMinutes: item.playtimeMinutes,
               gogId: item.gogId,
               epicAppName: item.epicAppName,
+              storeItem,
             },
           );
 
@@ -443,7 +589,9 @@ export const processImportChunk = internalAction({
             steamAppId: item.steamAppId,
             status: upsertOutcome.alreadyOwned ? "updated" : "added",
             matchedGameId: upsertOutcome.gameId,
+            matchedUserGameId: upsertOutcome.userGameId,
             matchedGameName: fetched.name,
+            unlinked: false,
           };
         } catch (error) {
           outcomes[index] = {

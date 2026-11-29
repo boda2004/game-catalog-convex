@@ -1,3 +1,5 @@
+import type { StoreGameMetadata } from "../lib/domain";
+
 export interface GogTokens {
   accessToken: string;
   refreshToken: string;
@@ -14,6 +16,8 @@ export interface GogUserProfile {
 export interface GogOwnedGame {
   gogId: number;
   name: string;
+  imageUrl?: string;
+  storeMetadata?: StoreGameMetadata;
 }
 
 export const GOG_CLIENT_ID = "46899977096215655";
@@ -48,8 +52,29 @@ interface GogFilteredProductsResponse {
     id?: number;
     title?: string;
     isGame?: boolean;
+    image?: string;
+    category?: string;
+    worksOn?: {
+      Windows?: boolean;
+      Mac?: boolean;
+      Linux?: boolean;
+    };
   }>;
   totalPages?: number;
+}
+
+function normalizeGogImageUrl(raw?: string): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  const withProto = trimmed.startsWith("http")
+    ? trimmed
+    : trimmed.startsWith("//")
+      ? `https:${trimmed}`
+      : `https://${trimmed}`;
+  if (/\.(?:jpg|jpeg|png|webp)(?:\?.*)?$/i.test(withProto)) {
+    return withProto;
+  }
+  return `${withProto}_product_tile_256_2x.jpg`;
 }
 
 /**
@@ -211,7 +236,27 @@ export async function fetchGogOwnedGames(
       const id = product.id;
       if (!title || typeof id !== "number" || seenIds.has(id)) continue;
       seenIds.add(id);
-      games.push({ gogId: id, name: title });
+
+      const platforms: string[] = [];
+      if (product.worksOn?.Windows) platforms.push("PC");
+      if (product.worksOn?.Mac) platforms.push("macOS");
+      if (product.worksOn?.Linux) platforms.push("Linux");
+      const category = product.category?.trim();
+
+      const storeMetadata: StoreGameMetadata | undefined =
+        platforms.length > 0 || category
+          ? {
+              ...(platforms.length > 0 ? { platforms } : {}),
+              ...(category ? { genres: [category] } : {}),
+            }
+          : undefined;
+
+      games.push({
+        gogId: id,
+        name: title,
+        imageUrl: normalizeGogImageUrl(product.image),
+        storeMetadata,
+      });
     }
 
     if (products.length === 0) break;
@@ -219,4 +264,104 @@ export async function fetchGogOwnedGames(
   }
 
   return games;
+}
+
+interface GogProductDetailsResponse {
+  title?: string;
+  release_date?: string;
+  images?: {
+    background?: string;
+    logo2x?: string;
+    logo?: string;
+  };
+  description?: {
+    lead?: string;
+    full?: string;
+  };
+  links?: {
+    product_card?: string;
+  };
+  content_system_compatibility?: {
+    windows?: boolean;
+    osx?: boolean;
+    linux?: boolean;
+  };
+}
+
+function stripGogHtml(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+  return cleaned || undefined;
+}
+
+/**
+ * Fetches rich storefront metadata from GOG's public catalog API for unlinked
+ * or unmatched GOG titles.
+ */
+export async function fetchGogProductDetails(
+  gogId: string,
+): Promise<{ imageUrl?: string; metadata: StoreGameMetadata } | null> {
+  try {
+    const res = await fetch(
+      `https://api.gog.com/products/${encodeURIComponent(gogId)}?expand=description`,
+      {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(12_000),
+      },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as GogProductDetailsResponse;
+
+    const platforms: string[] = [];
+    if (data.content_system_compatibility?.windows) platforms.push("PC");
+    if (data.content_system_compatibility?.osx) platforms.push("macOS");
+    if (data.content_system_compatibility?.linux) platforms.push("Linux");
+
+    let released: string | undefined;
+    if (data.release_date) {
+      const parsed = new Date(data.release_date);
+      if (!Number.isNaN(parsed.getTime())) {
+        released = parsed.toISOString().slice(0, 10);
+      }
+    }
+
+    const description = stripGogHtml(
+      data.description?.lead || data.description?.full,
+    );
+    const rawImg =
+      data.images?.background || data.images?.logo2x || data.images?.logo;
+    const imageUrl = rawImg
+      ? rawImg.startsWith("http")
+        ? rawImg
+        : rawImg.startsWith("//")
+          ? `https:${rawImg}`
+          : `https://${rawImg}`
+      : undefined;
+
+    const metadata: StoreGameMetadata = {
+      ...(description ? { description } : {}),
+      ...(released ? { released } : {}),
+      ...(platforms.length > 0 ? { platforms } : {}),
+      ...(data.links?.product_card?.trim()
+        ? { website: data.links.product_card.trim() }
+        : {}),
+    };
+
+    return { imageUrl, metadata };
+  } catch {
+    return null;
+  }
 }

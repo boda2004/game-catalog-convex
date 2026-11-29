@@ -11,8 +11,10 @@ import { parseCatalogUrl, serializeCatalogUrl } from "./urlState";
 
 const sampleGames: LibraryGame[] = [
   {
-    _id: "g1" as Id<"games">,
+    _id: "g1" as Id<"userGames">,
+    gameId: "rawg_g1" as Id<"games">,
     rawgId: 1,
+    rawgLinkState: "auto",
     name: "Hades",
     slug: "hades",
     released: "2020-09-17",
@@ -27,10 +29,13 @@ const sampleGames: LibraryGame[] = [
     status: "completed",
     userRating: 5,
     playtimeMinutes: 4200,
+    storeTitles: ["Hades™"],
   },
   {
-    _id: "g2" as Id<"games">,
+    _id: "g2" as Id<"userGames">,
+    gameId: "rawg_g2" as Id<"games">,
     rawgId: 2,
+    rawgLinkState: "manual",
     name: "Cyberpunk 2077",
     slug: "cyberpunk-2077",
     released: "2020-12-10",
@@ -45,10 +50,11 @@ const sampleGames: LibraryGame[] = [
     status: "playing",
     userRating: 4,
     playtimeMinutes: 1800,
+    storeTitles: ["Cyberpunk 2077: Ultimate Edition"],
   },
   {
-    _id: "g3" as Id<"games">,
-    rawgId: 3,
+    _id: "g3" as Id<"userGames">,
+    rawgLinkState: "unlinked",
     name: "Hollow Knight",
     slug: "hollow-knight",
     released: "2017-02-24",
@@ -112,6 +118,31 @@ describe("filterAndSortGames", () => {
       sortOrder: "desc",
     });
     expect(result.map((g) => g.name)).toEqual(["Hades", "Cyberpunk 2077"]);
+  });
+
+  it("filters unlinked games and matches alternate storeTitles in search", () => {
+    const unlinked = filterAndSortGames(sampleGames, {
+      search: "",
+      platforms: [],
+      genres: [],
+      stores: [],
+      statuses: [],
+      unlinkedOnly: true,
+      sortBy: "name",
+      sortOrder: "asc",
+    });
+    expect(unlinked.map((g) => g.name)).toEqual(["Hollow Knight"]);
+
+    const byStoreTitle = filterAndSortGames(sampleGames, {
+      search: "ultimate edition",
+      platforms: [],
+      genres: [],
+      stores: [],
+      statuses: [],
+      sortBy: "name",
+      sortOrder: "asc",
+    });
+    expect(byStoreTitle.map((g) => g.name)).toEqual(["Cyberpunk 2077"]);
   });
 });
 
@@ -180,6 +211,7 @@ describe("URL catalog state serialization", () => {
       genres: ["RPG"],
       stores: ["steam", "gog"] as const,
       statuses: ["playing"] as const,
+      unlinkedOnly: true,
       sortBy: "rating" as const,
       sortOrder: "asc" as const,
       page: 3,

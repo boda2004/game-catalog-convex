@@ -1,3 +1,5 @@
+import type { StoreGameMetadata } from "../lib/domain";
+
 export interface EpicTokens {
   accessToken: string;
   refreshToken: string;
@@ -11,6 +13,8 @@ export interface EpicOwnedGame {
   namespace: string;
   name: string;
   appName?: string;
+  imageUrl?: string;
+  storeMetadata?: StoreGameMetadata;
 }
 
 export const EPIC_CLIENT_ID = "34a02cf8f4414e29b15921876da36f9a";
@@ -69,8 +73,67 @@ interface EpicCatalogItem {
   id?: string;
   title?: string;
   namespace?: string;
+  description?: string;
+  developer?: string;
+  keyImages?: Array<{ type?: string; url?: string }>;
+  releaseInfo?: Array<{ dateAdded?: string; platform?: string[] }>;
   categories?: Array<{ path?: string }>;
   mainGameItem?: { id?: string };
+}
+
+const PREFERRED_EPIC_IMAGE_TYPES = [
+  "DieselGameBoxWide",
+  "OfferImageWide",
+  "DieselStoreFrontWide",
+  "FeaturedMedia",
+  "Thumbnail",
+  "DieselGameBox",
+  "OfferImageTall",
+];
+
+function extractEpicImageUrl(
+  keyImages?: Array<{ type?: string; url?: string }>,
+): string | undefined {
+  if (!Array.isArray(keyImages) || keyImages.length === 0) return undefined;
+  for (const preferred of PREFERRED_EPIC_IMAGE_TYPES) {
+    const match = keyImages.find(
+      (img) => img.type === preferred && img.url?.trim(),
+    );
+    if (match?.url) return match.url.trim();
+  }
+  return keyImages.find((img) => img.url?.trim())?.url?.trim();
+}
+
+function extractEpicStoreMetadata(
+  item: EpicCatalogItem,
+): StoreGameMetadata | undefined {
+  const description = item.description?.trim() || undefined;
+  const developer = item.developer?.trim() || undefined;
+  const rawDate = item.releaseInfo?.[0]?.dateAdded;
+  let released: string | undefined;
+  if (rawDate) {
+    const parsed = new Date(rawDate);
+    if (!Number.isNaN(parsed.getTime())) {
+      released = parsed.toISOString().slice(0, 10);
+    }
+  }
+  const platforms = new Set<string>();
+  for (const info of item.releaseInfo ?? []) {
+    for (const p of info.platform ?? []) {
+      if (/win/i.test(p)) platforms.add("PC");
+      else if (/mac/i.test(p)) platforms.add("macOS");
+      else if (/linux/i.test(p)) platforms.add("Linux");
+    }
+  }
+
+  const metadata: StoreGameMetadata = {
+    ...(description ? { description } : {}),
+    ...(released ? { released } : {}),
+    ...(developer ? { developers: [developer] } : {}),
+    ...(platforms.size > 0 ? { platforms: Array.from(platforms) } : {}),
+  };
+
+  return Object.keys(metadata).length > 0 ? metadata : undefined;
 }
 
 /**
@@ -335,6 +398,8 @@ export async function fetchEpicOwnedGames(
             namespace: batch.namespace,
             name: title,
             appName: appNameByItemKey.get(`${batch.namespace}:${catalogItemId}`),
+            imageUrl: extractEpicImageUrl(item.keyImages),
+            storeMetadata: extractEpicStoreMetadata(item),
           });
         }
       } catch {

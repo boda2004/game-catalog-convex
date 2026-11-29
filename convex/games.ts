@@ -1,18 +1,27 @@
 import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { requireUserId } from "./lib/auth";
 import {
   GAME_STATUSES,
   STORE_IDS,
+  customGameMetadataValidator,
   gameStatusValidator,
   getEffectiveStores,
-  mergeStores,
+  linkableStoreValidator,
   normalizeStores,
+  rawgLinkStateValidator,
+  sanitizeCustomMetadata,
   storeIdValidator,
   type GameStatus,
   type StoreId,
 } from "./lib/domain";
-import { linkExistingGameToUser } from "./lib/userGames";
+import {
+  linkExistingGameToUser,
+  mergeUserGameRows,
+  resolveUserGameDisplay,
+  splitStoreItemForUser,
+} from "./lib/userGames";
 
 const DEFAULT_VISIBLE_FIELDS = [
   "name",
@@ -25,8 +34,10 @@ const DEFAULT_VISIBLE_FIELDS = [
 ];
 
 const libraryItemValidator = v.object({
-  _id: v.id("games"),
-  rawgId: v.number(),
+  _id: v.id("userGames"),
+  gameId: v.optional(v.id("games")),
+  rawgId: v.optional(v.number()),
+  rawgLinkState: rawgLinkStateValidator,
   name: v.string(),
   slug: v.string(),
   backgroundImage: v.optional(v.string()),
@@ -44,11 +55,26 @@ const libraryItemValidator = v.object({
   playtimeMinutes: v.optional(v.number()),
   gogId: v.optional(v.string()),
   epicAppName: v.optional(v.string()),
+  storeTitles: v.array(v.string()),
+  storeItemsCount: v.number(),
+});
+
+const storeItemDetailValidator = v.object({
+  _id: v.id("userStoreItems"),
+  store: linkableStoreValidator,
+  externalId: v.string(),
+  storeTitle: v.string(),
+  storeImageUrl: v.optional(v.string()),
+  playtimeMinutes: v.optional(v.number()),
+  steamAppId: v.optional(v.number()),
+  gogId: v.optional(v.string()),
+  epicAppName: v.optional(v.string()),
+  lastSyncedAt: v.number(),
 });
 
 /**
- * Single reactive subscription powering the entire catalog view:
- * eliminates the previous 5x N+1 queries (getUserGames + getOwnedGamesInfo + getAllPlatforms/Genres/Stores).
+ * Single reactive subscription powering the entire catalog view.
+ * Canonical row ID is `userGames._id` (RAWG `gameId`/`rawgId` are optional).
  */
 export const getLibrary = query({
   args: {},
@@ -63,75 +89,64 @@ export const getLibrary = query({
     stats: v.object({
       total: v.number(),
       noStore: v.number(),
+      unlinked: v.number(),
       byStore: v.record(v.string(), v.number()),
       byStatus: v.record(v.string(), v.number()),
     }),
   }),
   handler: async (ctx) => {
     const userId = await requireUserId(ctx);
-    const relations = await ctx.db
-      .query("userGames")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
+    const [relations, allStoreItems] = await Promise.all([
+      ctx.db
+        .query("userGames")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect(),
+      ctx.db
+        .query("userStoreItems")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect(),
+    ]);
 
     if (relations.length === 0) {
       return {
         games: [],
         facets: { platforms: [], genres: [], stores: [], statuses: [] },
-        stats: { total: 0, noStore: 0, byStore: {}, byStatus: {} },
+        stats: {
+          total: 0,
+          noStore: 0,
+          unlinked: 0,
+          byStore: {},
+          byStatus: {},
+        },
       };
     }
 
-    // Deduplicate relations in-memory if any legacy duplicates exist for the same gameId
-    const relByGameId = new Map<
-      string,
-      {
-        gameId: (typeof relations)[number]["gameId"];
-        addedAt: number;
-        stores: StoreId[];
-        status?: GameStatus;
-        userRating?: number;
-        playtimeMinutes?: number;
-        gogId?: string;
-        epicAppName?: string;
-      }
+    const storeItemsByUserGame = new Map<
+      Id<"userGames">,
+      Doc<"userStoreItems">[]
     >();
-
-    for (const rel of relations) {
-      const key = rel.gameId;
-      const effectiveStores = getEffectiveStores(rel);
-      const existing = relByGameId.get(key);
-      if (existing) {
-        existing.stores = mergeStores(existing.stores, effectiveStores);
-        existing.addedAt = Math.min(existing.addedAt, rel.addedAt);
-        existing.status = existing.status ?? rel.status;
-        existing.userRating = existing.userRating ?? rel.userRating;
-        existing.gogId = existing.gogId ?? rel.gogId;
-        existing.epicAppName = existing.epicAppName ?? rel.epicAppName;
-        if (rel.playtimeMinutes !== undefined) {
-          existing.playtimeMinutes = Math.max(
-            existing.playtimeMinutes ?? 0,
-            rel.playtimeMinutes,
-          );
-        }
-      } else {
-        relByGameId.set(key, {
-          gameId: rel.gameId,
-          addedAt: rel.addedAt,
-          stores: effectiveStores,
-          status: rel.status,
-          userRating: rel.userRating,
-          playtimeMinutes: rel.playtimeMinutes,
-          gogId: rel.gogId,
-          epicAppName: rel.epicAppName,
-        });
-      }
+    for (const item of allStoreItems) {
+      const list = storeItemsByUserGame.get(item.userGameId);
+      if (list) list.push(item);
+      else storeItemsByUserGame.set(item.userGameId, [item]);
     }
 
-    const entries = Array.from(relByGameId.values());
-    const gameDocs = await Promise.all(
-      entries.map((entry) => ctx.db.get(entry.gameId)),
+    // Fetch distinct linked RAWG game documents in one parallel batch
+    const uniqueGameIds = Array.from(
+      new Set(
+        relations
+          .map((r) => r.gameId)
+          .filter((id): id is Id<"games"> => id !== undefined),
+      ),
     );
+    const gameDocs = await Promise.all(
+      uniqueGameIds.map((id) => ctx.db.get(id)),
+    );
+    const gameById = new Map<Id<"games">, Doc<"games">>();
+    for (let i = 0; i < uniqueGameIds.length; i += 1) {
+      const doc = gameDocs[i];
+      if (doc) gameById.set(uniqueGameIds[i], doc);
+    }
 
     const platformSet = new Set<string>();
     const genreSet = new Set<string>();
@@ -140,52 +155,61 @@ export const getLibrary = query({
     const byStore: Record<string, number> = {};
     const byStatus: Record<string, number> = {};
     let noStore = 0;
+    let unlinked = 0;
 
     const games = [];
 
-    for (let i = 0; i < entries.length; i += 1) {
-      const rel = entries[i];
-      const game = gameDocs[i];
-      if (!game) continue;
+    for (const rel of relations) {
+      const linkedGame = rel.gameId ? (gameById.get(rel.gameId) ?? null) : null;
+      const storeItems = storeItemsByUserGame.get(rel._id) ?? [];
+      const resolved = resolveUserGameDisplay(rel, linkedGame, storeItems);
 
-      for (const platform of game.platforms) platformSet.add(platform);
-      for (const genre of game.genres) genreSet.add(genre);
+      if (!resolved.gameId) {
+        unlinked += 1;
+      }
 
-      if (rel.stores.length === 0) {
+      for (const platform of resolved.platforms) platformSet.add(platform);
+      for (const genre of resolved.genres) genreSet.add(genre);
+
+      if (resolved.stores.length === 0) {
         noStore += 1;
         storeSet.add("no_store");
       } else {
-        for (const store of rel.stores) {
+        for (const store of resolved.stores) {
           storeSet.add(store);
           byStore[store] = (byStore[store] ?? 0) + 1;
         }
       }
 
-      if (rel.status) {
-        statusSet.add(rel.status);
-        byStatus[rel.status] = (byStatus[rel.status] ?? 0) + 1;
+      if (resolved.status) {
+        statusSet.add(resolved.status);
+        byStatus[resolved.status] = (byStatus[resolved.status] ?? 0) + 1;
       }
 
       games.push({
-        _id: game._id,
-        rawgId: game.rawgId,
-        name: game.name,
-        slug: game.slug,
-        backgroundImage: game.backgroundImage,
-        released: game.released,
-        rating: game.rating,
-        metacritic: game.metacritic,
-        platforms: game.platforms,
-        genres: game.genres,
-        developers: game.developers,
-        publishers: game.publishers,
-        userAddedAt: rel.addedAt,
-        stores: rel.stores,
-        status: rel.status,
-        userRating: rel.userRating,
-        playtimeMinutes: rel.playtimeMinutes,
-        gogId: rel.gogId ?? game.gogId,
-        epicAppName: rel.epicAppName ?? game.epicAppName,
+        _id: resolved._id,
+        gameId: resolved.gameId,
+        rawgId: resolved.rawgId,
+        rawgLinkState: resolved.rawgLinkState,
+        name: resolved.name,
+        slug: resolved.slug,
+        backgroundImage: resolved.backgroundImage,
+        released: resolved.released,
+        rating: resolved.rating,
+        metacritic: resolved.metacritic,
+        platforms: resolved.platforms,
+        genres: resolved.genres,
+        developers: resolved.developers,
+        publishers: resolved.publishers,
+        userAddedAt: resolved.userAddedAt,
+        stores: resolved.stores,
+        status: resolved.status,
+        userRating: resolved.userRating,
+        playtimeMinutes: resolved.playtimeMinutes,
+        gogId: resolved.gogId,
+        epicAppName: resolved.epicAppName,
+        storeTitles: resolved.storeTitles,
+        storeItemsCount: resolved.storeItemsCount,
       });
     }
 
@@ -209,6 +233,7 @@ export const getLibrary = query({
       stats: {
         total: games.length,
         noStore,
+        unlinked,
         byStore,
         byStatus,
       },
@@ -217,11 +242,14 @@ export const getLibrary = query({
 });
 
 export const getGameDetail = query({
-  args: { gameId: v.id("games") },
+  args: { userGameId: v.id("userGames") },
   returns: v.union(
     v.object({
-      _id: v.id("games"),
-      rawgId: v.number(),
+      _id: v.id("userGames"),
+      gameId: v.optional(v.id("games")),
+      rawgId: v.optional(v.number()),
+      rawgLinkState: rawgLinkStateValidator,
+      rawgName: v.optional(v.string()),
       steamAppId: v.optional(v.number()),
       gogId: v.optional(v.string()),
       epicAppName: v.optional(v.string()),
@@ -242,79 +270,91 @@ export const getGameDetail = query({
       tags: v.array(v.string()),
       metadataUpdatedAt: v.optional(v.number()),
       isOwned: v.boolean(),
-      userAddedAt: v.optional(v.number()),
+      userAddedAt: v.number(),
       stores: v.array(storeIdValidator),
       status: v.optional(gameStatusValidator),
       userRating: v.optional(v.number()),
       notes: v.optional(v.string()),
       playtimeMinutes: v.optional(v.number()),
+      customMetadata: v.optional(customGameMetadataValidator),
+      storeItems: v.array(storeItemDetailValidator),
     }),
     v.null(),
   ),
-  handler: async (ctx, { gameId }) => {
+  handler: async (ctx, { userGameId }) => {
     const userId = await requireUserId(ctx);
-    const game = await ctx.db.get(gameId);
-    if (!game) return null;
+    const userGame = await ctx.db.get(userGameId);
+    if (!userGame || userGame.userId !== userId) return null;
 
-    const relations = await ctx.db
-      .query("userGames")
-      .withIndex("by_user_and_game", (q) =>
-        q.eq("userId", userId).eq("gameId", gameId),
-      )
-      .collect();
+    const [game, storeItems] = await Promise.all([
+      userGame.gameId ? ctx.db.get(userGame.gameId) : Promise.resolve(null),
+      ctx.db
+        .query("userStoreItems")
+        .withIndex("by_user_game", (q) => q.eq("userGameId", userGameId))
+        .collect(),
+    ]);
 
-    const primary = relations[0];
-    let stores: StoreId[] = [];
-    let userGogId: string | undefined;
-    let userEpicAppName: string | undefined;
-    for (const rel of relations) {
-      stores = mergeStores(stores, getEffectiveStores(rel));
-      userGogId = userGogId ?? rel.gogId;
-      userEpicAppName = userEpicAppName ?? rel.epicAppName;
-    }
+    const resolved = resolveUserGameDisplay(userGame, game, storeItems);
 
     return {
-      _id: game._id,
-      rawgId: game.rawgId,
-      steamAppId: game.steamAppId,
-      gogId: userGogId ?? game.gogId,
-      epicAppName: userEpicAppName ?? game.epicAppName,
-      name: game.name,
-      slug: game.slug,
-      backgroundImage: game.backgroundImage,
-      released: game.released,
-      rating: game.rating,
-      metacritic: game.metacritic,
-      platforms: game.platforms,
-      genres: game.genres,
-      developers: game.developers,
-      publishers: game.publishers,
-      esrbRating: game.esrbRating,
-      playtime: game.playtime,
-      description: game.description,
-      website: game.website,
-      tags: game.tags,
-      metadataUpdatedAt: game.metadataUpdatedAt,
-      isOwned: relations.length > 0,
-      userAddedAt: primary?.addedAt,
-      stores,
-      status: primary?.status,
-      userRating: primary?.userRating,
-      notes: primary?.notes,
-      playtimeMinutes: primary?.playtimeMinutes,
+      _id: resolved._id,
+      gameId: resolved.gameId,
+      rawgId: resolved.rawgId,
+      rawgLinkState: resolved.rawgLinkState,
+      rawgName: resolved.rawgName,
+      steamAppId: resolved.steamAppId,
+      gogId: resolved.gogId,
+      epicAppName: resolved.epicAppName,
+      name: resolved.name,
+      slug: resolved.slug,
+      backgroundImage: resolved.backgroundImage,
+      released: resolved.released,
+      rating: resolved.rating,
+      metacritic: resolved.metacritic,
+      platforms: resolved.platforms,
+      genres: resolved.genres,
+      developers: resolved.developers,
+      publishers: resolved.publishers,
+      esrbRating: resolved.esrbRating,
+      playtime: resolved.playtime,
+      description: resolved.description,
+      website: resolved.website,
+      tags: resolved.tags,
+      metadataUpdatedAt: resolved.metadataUpdatedAt,
+      isOwned: true,
+      userAddedAt: resolved.userAddedAt,
+      stores: resolved.stores,
+      status: resolved.status,
+      userRating: resolved.userRating,
+      notes: resolved.notes,
+      playtimeMinutes: resolved.playtimeMinutes,
+      customMetadata: resolved.customMetadata,
+      storeItems: storeItems.map((item) => ({
+        _id: item._id,
+        store: item.store,
+        externalId: item.externalId,
+        storeTitle: item.storeTitle,
+        storeImageUrl: item.storeImageUrl,
+        playtimeMinutes: item.playtimeMinutes,
+        steamAppId: item.steamAppId,
+        gogId: item.gogId,
+        epicAppName: item.epicAppName,
+        lastSyncedAt: item.lastSyncedAt,
+      })),
     };
   },
 });
 
 export const updateUserGame = mutation({
   args: {
-    gameId: v.id("games"),
+    userGameId: v.id("userGames"),
     stores: v.optional(v.array(storeIdValidator)),
     status: v.optional(v.union(gameStatusValidator, v.null())),
     userRating: v.optional(v.union(v.number(), v.null())),
     notes: v.optional(v.union(v.string(), v.null())),
     gogId: v.optional(v.union(v.string(), v.null())),
     epicAppName: v.optional(v.union(v.string(), v.null())),
+    customMetadata: v.optional(v.union(customGameMetadataValidator, v.null())),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -328,32 +368,16 @@ export const updateUserGame = mutation({
       throw new Error("Personal rating must be between 1 and 5.");
     }
 
-    const relations = await ctx.db
-      .query("userGames")
-      .withIndex("by_user_and_game", (q) =>
-        q.eq("userId", userId).eq("gameId", args.gameId),
-      )
-      .collect();
-
-    if (relations.length === 0) {
+    const userGame = await ctx.db.get(args.userGameId);
+    if (!userGame || userGame.userId !== userId) {
       throw new Error("Game not found in your collection.");
     }
 
-    const [primary, ...duplicates] = relations;
-    let currentStores = getEffectiveStores(primary);
-    let currentGogId = primary.gogId;
-    let currentEpicAppName = primary.epicAppName;
-    for (const dup of duplicates) {
-      currentStores = mergeStores(currentStores, getEffectiveStores(dup));
-      currentGogId = currentGogId ?? dup.gogId;
-      currentEpicAppName = currentEpicAppName ?? dup.epicAppName;
-      await ctx.db.delete(dup._id);
-    }
-
+    const currentStores = getEffectiveStores(userGame);
     const nextStores =
       args.stores !== undefined ? normalizeStores(args.stores) : currentStores;
 
-    await ctx.db.patch(primary._id, {
+    await ctx.db.patch(userGame._id, {
       stores: nextStores,
       ownedOnSteam: undefined,
       ownedOnEpic: undefined,
@@ -369,18 +393,17 @@ export const updateUserGame = mutation({
         : {}),
       ...(args.gogId !== undefined
         ? { gogId: args.gogId?.trim() ? args.gogId.trim() : undefined }
-        : currentGogId !== primary.gogId
-          ? { gogId: currentGogId }
-          : {}),
+        : {}),
       ...(args.epicAppName !== undefined
         ? {
             epicAppName: args.epicAppName?.trim()
               ? args.epicAppName.trim()
               : undefined,
           }
-        : currentEpicAppName !== primary.epicAppName
-          ? { epicAppName: currentEpicAppName }
-          : {}),
+        : {}),
+      ...(args.customMetadata !== undefined
+        ? { customMetadata: sanitizeCustomMetadata(args.customMetadata) }
+        : {}),
     });
 
     return null;
@@ -394,6 +417,7 @@ export const updateOwnedGameByRawgId = mutation({
     status: v.optional(gameStatusValidator),
   },
   returns: v.object({
+    userGameId: v.id("userGames"),
     gameId: v.id("games"),
     alreadyOwned: v.boolean(),
   }),
@@ -418,25 +442,65 @@ export const updateOwnedGameByRawgId = mutation({
   },
 });
 
-export const removeFromLibrary = mutation({
-  args: { gameId: v.id("games") },
-  returns: v.null(),
-  handler: async (ctx, { gameId }) => {
+export const mergeUserGames = mutation({
+  args: {
+    targetUserGameId: v.id("userGames"),
+    sourceUserGameIds: v.array(v.id("userGames")),
+  },
+  returns: v.object({
+    targetUserGameId: v.id("userGames"),
+  }),
+  handler: async (ctx, args) => {
     const userId = await requireUserId(ctx);
-    const relations = await ctx.db
-      .query("userGames")
-      .withIndex("by_user_and_game", (q) =>
-        q.eq("userId", userId).eq("gameId", gameId),
-      )
-      .collect();
+    return await mergeUserGameRows(ctx, {
+      userId,
+      targetUserGameId: args.targetUserGameId,
+      sourceUserGameIds: args.sourceUserGameIds,
+    });
+  },
+});
 
-    if (relations.length === 0) {
+/**
+ * Splits a single synced store copy (`userStoreItems`) out of a merged catalog
+ * row into its own unlinked `userGames` entry.
+ */
+export const splitStoreItem = mutation({
+  args: {
+    userGameId: v.id("userGames"),
+    storeItemId: v.id("userStoreItems"),
+  },
+  returns: v.object({
+    newUserGameId: v.id("userGames"),
+  }),
+  handler: async (ctx, { userGameId, storeItemId }) => {
+    const userId = await requireUserId(ctx);
+    return await splitStoreItemForUser(ctx, {
+      userId,
+      userGameId,
+      storeItemId,
+    });
+  },
+});
+
+export const removeFromLibrary = mutation({
+  args: { userGameId: v.id("userGames") },
+  returns: v.null(),
+  handler: async (ctx, { userGameId }) => {
+    const userId = await requireUserId(ctx);
+    const userGame = await ctx.db.get(userGameId);
+    if (!userGame || userGame.userId !== userId) {
       throw new Error("Game not found in your collection.");
     }
 
-    for (const rel of relations) {
-      await ctx.db.delete(rel._id);
+    const storeItems = await ctx.db
+      .query("userStoreItems")
+      .withIndex("by_user_game", (q) => q.eq("userGameId", userGameId))
+      .collect();
+    for (const item of storeItems) {
+      await ctx.db.delete(item._id);
     }
+
+    await ctx.db.delete(userGameId);
     return null;
   },
 });

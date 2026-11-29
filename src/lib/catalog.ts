@@ -4,14 +4,23 @@ import {
   GAME_STATUSES,
   LINKABLE_STORES,
   STORE_IDS,
+  type CustomGameMetadata,
   type GameStatus,
   type ImportJobType,
   type LinkableStoreId,
+  type RawgLinkState,
   type StoreId,
 } from "../../convex/lib/domain";
 
 export { BULK_IMPORTABLE_STORES, GAME_STATUSES, LINKABLE_STORES, STORE_IDS };
-export type { GameStatus, ImportJobType, LinkableStoreId, StoreId };
+export type {
+  CustomGameMetadata,
+  GameStatus,
+  ImportJobType,
+  LinkableStoreId,
+  RawgLinkState,
+  StoreId,
+};
 
 export type StoreFilter = StoreId | "no_store";
 export type SortField =
@@ -25,8 +34,10 @@ export type SortField =
 export type SortOrder = "asc" | "desc";
 
 export interface LibraryGame {
-  _id: Id<"games">;
-  rawgId: number;
+  _id: Id<"userGames">;
+  gameId?: Id<"games">;
+  rawgId?: number;
+  rawgLinkState: RawgLinkState;
   name: string;
   slug: string;
   backgroundImage?: string;
@@ -44,6 +55,8 @@ export interface LibraryGame {
   playtimeMinutes?: number;
   gogId?: string;
   epicAppName?: string;
+  storeTitles?: string[];
+  storeItemsCount?: number;
 }
 
 export interface StoreMeta {
@@ -270,6 +283,7 @@ export interface CatalogFilterCriteria {
   genres: string[];
   stores: StoreFilter[];
   statuses: GameStatus[];
+  unlinkedOnly?: boolean;
   sortBy: SortField;
   sortOrder: SortOrder;
 }
@@ -289,7 +303,7 @@ export function computeFacetCounts(
   games: readonly LibraryGame[],
   criteria: Pick<
     CatalogFilterCriteria,
-    "search" | "platforms" | "genres" | "stores" | "statuses"
+    "search" | "platforms" | "genres" | "stores" | "statuses" | "unlinkedOnly"
   >,
 ): FacetCounts {
   const query = criteria.search.trim().toLowerCase();
@@ -304,9 +318,13 @@ export function computeFacetCounts(
   const statuses: Record<string, number> = {};
 
   for (const game of games) {
+    if (criteria.unlinkedOnly && game.rawgLinkState !== "unlinked") {
+      continue;
+    }
     if (query) {
       const matchesQuery =
         game.name.toLowerCase().includes(query) ||
+        (game.storeTitles ?? []).some((t) => t.toLowerCase().includes(query)) ||
         game.genres.some((g) => g.toLowerCase().includes(query)) ||
         game.platforms.some((p) => p.toLowerCase().includes(query)) ||
         game.developers.some((d) => d.toLowerCase().includes(query));
@@ -368,9 +386,14 @@ export function filterAndSortGames(
   const statusSet = new Set(criteria.statuses);
 
   const filtered = games.filter((game) => {
+    if (criteria.unlinkedOnly && game.rawgLinkState !== "unlinked") {
+      return false;
+    }
+
     if (query) {
       const matchesQuery =
         game.name.toLowerCase().includes(query) ||
+        (game.storeTitles ?? []).some((t) => t.toLowerCase().includes(query)) ||
         game.genres.some((g) => g.toLowerCase().includes(query)) ||
         game.platforms.some((p) => p.toLowerCase().includes(query)) ||
         game.developers.some((d) => d.toLowerCase().includes(query));

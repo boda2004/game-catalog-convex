@@ -42,6 +42,7 @@ export interface CatalogUrlState {
   genres: string[];
   stores: StoreFilter[];
   statuses: GameStatus[];
+  unlinkedOnly: boolean;
   sortBy: SortField;
   sortOrder: SortOrder;
   page: number;
@@ -84,6 +85,8 @@ export function parseCatalogUrl(search: string): CatalogUrlState {
   const rawPage = Number(params.get("page"));
   const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
 
+  const unlinkedOnly = params.get("unlinked") === "1";
+
   const gameId = params.get("game") || null;
 
   return {
@@ -92,6 +95,7 @@ export function parseCatalogUrl(search: string): CatalogUrlState {
     genres,
     stores,
     statuses,
+    unlinkedOnly,
     sortBy,
     sortOrder,
     page,
@@ -107,6 +111,7 @@ export function serializeCatalogUrl(state: CatalogUrlState): string {
   if (state.genres.length > 0) params.set("genres", state.genres.join(","));
   if (state.stores.length > 0) params.set("stores", state.stores.join(","));
   if (state.statuses.length > 0) params.set("status", state.statuses.join(","));
+  if (state.unlinkedOnly) params.set("unlinked", "1");
   if (state.sortBy !== "userAddedAt") params.set("sort", state.sortBy);
   if (state.sortOrder !== "desc") params.set("dir", state.sortOrder);
   if (state.page > 1) params.set("page", String(state.page));
@@ -227,6 +232,16 @@ export function useCatalogUrlState() {
     [update],
   );
 
+  const toggleUnlinkedOnly = useCallback(
+    () =>
+      update((prev) => ({
+        ...prev,
+        unlinkedOnly: !prev.unlinkedOnly,
+        page: 1,
+      })),
+    [update],
+  );
+
   const clearAllFilters = useCallback(
     () =>
       update((prev) => ({
@@ -236,6 +251,7 @@ export function useCatalogUrlState() {
         genres: [],
         stores: [],
         statuses: [],
+        unlinkedOnly: false,
         page: 1,
       })),
     [update],
@@ -273,6 +289,7 @@ export function useCatalogUrlState() {
     clearGenres,
     clearStores,
     clearStatuses,
+    toggleUnlinkedOnly,
     clearAllFilters,
     setSort,
     setPage,
