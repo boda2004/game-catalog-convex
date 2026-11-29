@@ -1,6 +1,6 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import {
   ChevronDown,
   Gamepad2,
@@ -14,7 +14,6 @@ import {
   Moon,
   PanelLeftOpen,
   Plus,
-  RefreshCw,
   Search,
   Sun,
   Table2,
@@ -39,9 +38,7 @@ import { AddGameDialog } from "@/features/imports/AddGameDialog";
 import { BulkImportDialog } from "@/features/imports/BulkImportDialog";
 import { ImportHistoryDialog } from "@/features/imports/ImportHistoryDialog";
 import { LinkedStoresDialog } from "@/features/imports/LinkedStoresDialog";
-import { SyncLinkedStoresConfirmDialog } from "@/features/imports/SyncLinkedStoresConfirmDialog";
 import {
-  STORE_META,
   computeFacetCounts,
   filterAndSortGames,
   getImportJobLabel,
@@ -111,8 +108,6 @@ export function CatalogPage({
     );
   });
   const [showImportHistory, setShowImportHistory] = useState(false);
-  const [showSyncConfirmDialog, setShowSyncConfirmDialog] = useState(false);
-  const [isSyncingAll, setIsSyncingAll] = useState(false);
   const [mergeSelectionMode, setMergeSelectionMode] = useState(false);
   const [selectedMergeIds, setSelectedMergeIds] = useState<Id<"userGames">[]>(
     [],
@@ -126,7 +121,6 @@ export function CatalogPage({
   const importJobs = useQuery(api.imports.listImportJobs);
   const linkedStores = useQuery(api.linkedStores.listLinkedStores);
   const updatePreferences = useMutation(api.games.updatePreferences);
-  const syncAllLinkedStores = useAction(api.linkedStores.syncAllLinkedStores);
 
   // Handle OAuth / Steam OpenID redirect return query parameters
   useEffect(() => {
@@ -148,34 +142,6 @@ export function CatalogPage({
     const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
     window.history.replaceState(null, "", cleanUrl);
   }, []);
-
-  const handleSyncAllLinked = useCallback(async () => {
-    setIsSyncingAll(true);
-    try {
-      const results = await syncAllLinkedStores({});
-      const started = results.filter((r) => !r.error);
-      const failed = results.filter((r) => r.error);
-      const totalGames = started.reduce((acc, r) => acc + (r.total ?? 0), 0);
-
-      if (started.length > 0) {
-        toast.success(
-          `Syncing ${started.length} ${started.length === 1 ? "store" : "stores"} (${totalGames} titles queued).`,
-        );
-      } else if (failed.length === 0) {
-        setShowLinkedStoresDialog(true);
-      }
-
-      for (const fail of failed) {
-        toast.error(`${STORE_META[fail.store].label}: ${fail.error}`);
-      }
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Failed to sync linked stores",
-      );
-    } finally {
-      setIsSyncingAll(false);
-    }
-  }, [syncAllLinkedStores]);
 
   const {
     state: urlState,
@@ -424,7 +390,6 @@ export function CatalogPage({
     activeFilterCount,
     activeImportCount: runningJobs.length,
     linkedStoreCount: linkedStores?.length ?? 0,
-    isSyncingAll,
     onClearAll: () => {
       clearAllFilters();
       setMobileNavOpen(false);
@@ -438,10 +403,6 @@ export function CatalogPage({
     onOpenLinkedStores: () => {
       setMobileNavOpen(false);
       setShowLinkedStoresDialog(true);
-    },
-    onSyncAllLinkedStores: () => {
-      setMobileNavOpen(false);
-      setShowSyncConfirmDialog(true);
     },
     onOpenAddGame: () => {
       setMobileNavOpen(false);
@@ -643,34 +604,16 @@ export function CatalogPage({
                       </div>
                     </div>
                   </DropdownMenuItem>
-                  {(linkedStores?.length ?? 0) > 0 && (
-                    <DropdownMenuItem
-                      disabled={isSyncingAll}
-                      onSelect={() => void handleSyncAllLinked()}
-                    >
-                      <RefreshCw className="size-4 text-primary" />
-                      <div>
-                        <div className="text-sm font-semibold">
-                          Sync Linked Stores
-                        </div>
-                        <div className="text-[11px] text-ink-muted">
-                          Refresh {linkedStores?.length}{" "}
-                          {linkedStores?.length === 1 ? "store" : "stores"} in
-                          one click
-                        </div>
-                      </div>
-                    </DropdownMenuItem>
-                  )}
                   <DropdownMenuItem
                     onSelect={() => setShowLinkedStoresDialog(true)}
                   >
                     <Link2 className="size-4 text-sky-400" />
                     <div>
                       <div className="text-sm font-semibold">
-                        Linked Stores (Steam, GOG, Epic)
+                        Link &amp; Sync Stores
                       </div>
                       <div className="text-[11px] text-ink-muted">
-                        Connect accounts &amp; sync libraries
+                        Connect &amp; sync Steam, GOG, Epic
                       </div>
                     </div>
                   </DropdownMenuItem>
@@ -1004,16 +947,6 @@ export function CatalogPage({
       <ImportHistoryDialog
         open={showImportHistory}
         onOpenChange={setShowImportHistory}
-      />
-      <SyncLinkedStoresConfirmDialog
-        open={showSyncConfirmDialog}
-        onOpenChange={setShowSyncConfirmDialog}
-        linkedStores={linkedStores ?? []}
-        isSyncing={isSyncingAll}
-        onConfirm={() => {
-          setShowSyncConfirmDialog(false);
-          void handleSyncAllLinked();
-        }}
       />
     </div>
   );
