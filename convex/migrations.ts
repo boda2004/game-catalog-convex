@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
 import { getEffectiveStores, normalizeGameName } from "./lib/domain";
+import { resolveLinkConfirmed } from "./lib/userGames";
 
 const BATCH_SIZE = 100;
 
@@ -78,8 +79,43 @@ export const backfillUserGameStores = internalMutation({
   },
 });
 
+export const backfillUserGameLinkConfirmed = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  returns: v.object({ updated: v.number(), isDone: v.boolean() }),
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db
+      .query("userGames")
+      .paginate({ numItems: BATCH_SIZE, cursor: cursor ?? null });
+
+    let updated = 0;
+    for (const row of page.page) {
+      if (row.linkConfirmed !== undefined) continue;
+      const [game, storeItems] = await Promise.all([
+        row.gameId ? ctx.db.get(row.gameId) : Promise.resolve(null),
+        ctx.db
+          .query("userStoreItems")
+          .withIndex("by_user_game", (q) => q.eq("userGameId", row._id))
+          .collect(),
+      ]);
+      const linkConfirmed = resolveLinkConfirmed(row, game, storeItems);
+      await ctx.db.patch(row._id, { linkConfirmed });
+      updated += 1;
+    }
+
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.migrations.backfillUserGameLinkConfirmed,
+        { cursor: page.continueCursor },
+      );
+    }
+
+    return { updated, isDone: page.isDone };
+  },
+});
+
 /**
- * Convenience entrypoint to schedule both non-destructive backfills.
+ * Convenience entrypoint to schedule all non-destructive backfills.
  */
 export const runCatalogBackfill = internalMutation({
   args: {},
@@ -93,6 +129,11 @@ export const runCatalogBackfill = internalMutation({
     await ctx.scheduler.runAfter(
       0,
       internal.migrations.backfillUserGameStores,
+      { cursor: null },
+    );
+    await ctx.scheduler.runAfter(
+      0,
+      internal.migrations.backfillUserGameLinkConfirmed,
       { cursor: null },
     );
     return null;

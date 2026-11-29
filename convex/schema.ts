@@ -53,6 +53,7 @@ const applicationTables = {
     userId: v.id("users"),
     gameId: v.optional(v.id("games")),
     rawgLinkState: v.optional(rawgLinkStateValidator),
+    linkConfirmed: v.optional(v.boolean()),
     customMetadata: v.optional(customGameMetadataValidator),
     addedAt: v.number(),
     // Extensible store ownership list (manual & synced)

@@ -15,6 +15,7 @@ const sampleGames: LibraryGame[] = [
     gameId: "rawg_g1" as Id<"games">,
     rawgId: 1,
     rawgLinkState: "auto",
+    linkConfirmed: true,
     name: "Hades",
     slug: "hades",
     released: "2020-09-17",
@@ -36,6 +37,7 @@ const sampleGames: LibraryGame[] = [
     gameId: "rawg_g2" as Id<"games">,
     rawgId: 2,
     rawgLinkState: "manual",
+    linkConfirmed: false,
     name: "Cyberpunk 2077",
     slug: "cyberpunk-2077",
     released: "2020-12-10",
@@ -55,6 +57,7 @@ const sampleGames: LibraryGame[] = [
   {
     _id: "g3" as Id<"userGames">,
     rawgLinkState: "unlinked",
+    linkConfirmed: false,
     name: "Hollow Knight",
     slug: "hollow-knight",
     released: "2017-02-24",
@@ -143,6 +146,21 @@ describe("filterAndSortGames", () => {
       sortOrder: "asc",
     });
     expect(byStoreTitle.map((g) => g.name)).toEqual(["Cyberpunk 2077"]);
+
+    const unconfirmed = filterAndSortGames(sampleGames, {
+      search: "",
+      platforms: [],
+      genres: [],
+      stores: [],
+      statuses: [],
+      unconfirmedOnly: true,
+      sortBy: "name",
+      sortOrder: "asc",
+    });
+    expect(unconfirmed.map((g) => g.name)).toEqual([
+      "Cyberpunk 2077",
+      "Hollow Knight",
+    ]);
   });
 });
 
@@ -212,6 +230,7 @@ describe("URL catalog state serialization", () => {
       stores: ["steam", "gog"] as const,
       statuses: ["playing"] as const,
       unlinkedOnly: true,
+      unconfirmedOnly: true,
       sortBy: "rating" as const,
       sortOrder: "asc" as const,
       page: 3,
@@ -223,12 +242,15 @@ describe("URL catalog state serialization", () => {
       stores: [...original.stores],
       statuses: [...original.statuses],
     });
+    expect(qs).toContain("review=unconfirmed");
     const parsed = parseCatalogUrl(qs);
     expect(parsed).toEqual({
       ...original,
       stores: [...original.stores],
       statuses: [...original.statuses],
     });
+
+    expect(parseCatalogUrl("?unconfirmed=1").unconfirmedOnly).toBe(true);
   });
 
   it("ignores invalid stores, statuses, sort fields, and page numbers", () => {

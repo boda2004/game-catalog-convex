@@ -7,6 +7,7 @@ import {
   mergeStores,
   normalizeGameName,
   normalizedGameValidator,
+  rawgLinkStateValidator,
   storeGameMetadataValidator,
   storeIdValidator,
 } from "./lib/domain";
@@ -16,6 +17,7 @@ import {
   linkExistingGameToUser,
   mergeStoreMetadata,
   mergeUserGameRows,
+  resolveLinkConfirmed,
   resolvePlaytimeMinutes,
   resolveUserGameDisplay,
   upsertGameForUser,
@@ -232,6 +234,13 @@ export const syncExistingStoreItemInternal = internalMutation({
       allItems.map((i) => i.store),
     );
     const nextPlaytime = resolvePlaytimeMinutes(targetUserGame, allItems);
+    const linkedGameForSync = targetUserGame.gameId
+      ? await ctx.db.get(targetUserGame.gameId)
+      : null;
+    const backfillLinkConfirmed =
+      targetUserGame.linkConfirmed === undefined
+        ? resolveLinkConfirmed(targetUserGame, linkedGameForSync, allItems)
+        : undefined;
 
     await ctx.db.patch(targetUserGame._id, {
       stores: nextStores,
@@ -244,6 +253,9 @@ export const syncExistingStoreItemInternal = internalMutation({
         : {}),
       ...(storeItem.epicAppName && !targetUserGame.epicAppName
         ? { epicAppName: storeItem.epicAppName }
+        : {}),
+      ...(backfillLinkConfirmed !== undefined
+        ? { linkConfirmed: backfillLinkConfirmed }
         : {}),
     });
 
@@ -274,6 +286,8 @@ export const upsertGameForUserInternal = internalMutation({
     playtimeMinutes: v.optional(v.number()),
     gogId: v.optional(v.string()),
     epicAppName: v.optional(v.string()),
+    rawgLinkState: v.optional(rawgLinkStateValidator),
+    linkConfirmed: v.optional(v.boolean()),
     storeItem: v.optional(storeEntitlementValidator),
   },
   returns: v.object({
@@ -296,6 +310,8 @@ export const linkExistingGameForUserInternal = internalMutation({
     storeMergeMode: v.optional(v.union(v.literal("merge"), v.literal("replace"))),
     status: v.optional(gameStatusValidator),
     playtimeMinutes: v.optional(v.number()),
+    rawgLinkState: v.optional(rawgLinkStateValidator),
+    linkConfirmed: v.optional(v.boolean()),
     storeItem: v.optional(storeEntitlementValidator),
   },
   returns: v.object({
@@ -313,6 +329,8 @@ export const linkExistingGameForUserInternal = internalMutation({
       playtimeMinutes: args.playtimeMinutes,
       gogId: args.gogId,
       epicAppName: args.epicAppName,
+      rawgLinkState: args.rawgLinkState,
+      linkConfirmed: args.linkConfirmed,
       storeItem: args.storeItem,
     });
   },
@@ -406,6 +424,7 @@ export const relinkUserGameInternal = internalMutation({
       await ctx.db.patch(duplicate._id, {
         gameId: targetGameId,
         rawgLinkState: "manual",
+        linkConfirmed: true,
       });
 
       return {
@@ -418,6 +437,7 @@ export const relinkUserGameInternal = internalMutation({
     await ctx.db.patch(args.userGameId, {
       gameId: targetGameId,
       rawgLinkState: "manual",
+      linkConfirmed: true,
     });
 
     return {
@@ -487,6 +507,7 @@ export const unlinkUserGameInternal = internalMutation({
     await ctx.db.patch(userGameId, {
       gameId: undefined,
       rawgLinkState: "unlinked",
+      linkConfirmed: true,
       ...(nextCustomMetadata !== userGame.customMetadata
         ? { customMetadata: nextCustomMetadata }
         : {}),

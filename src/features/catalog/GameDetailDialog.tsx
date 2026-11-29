@@ -3,6 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import {
   Calendar,
   Check,
+  CheckCircle2,
   ChevronDown,
   Clock,
   Download,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
   Save,
   Scissors,
+  ShieldAlert,
   Star,
   Trash2,
   Unlink,
@@ -107,7 +109,7 @@ export function GameDetailDialog({
           </div>
         ) : (
           <GameDetailContent
-            key={`${game._id}:${game.gameId ?? "unlinked"}:${game.rawgLinkState}:${game.stores.join(",")}:${game.status ?? ""}:${game.userRating ?? ""}:${game.notes ?? ""}:${game.gogId ?? ""}:${game.epicAppName ?? ""}:${JSON.stringify(game.customMetadata ?? null)}:${game.storeItems.length}`}
+            key={`${game._id}:${game.gameId ?? "unlinked"}:${game.rawgLinkState}:${String(game.linkConfirmed)}:${game.stores.join(",")}:${game.status ?? ""}:${game.userRating ?? ""}:${game.notes ?? ""}:${game.gogId ?? ""}:${game.epicAppName ?? ""}:${JSON.stringify(game.customMetadata ?? null)}:${game.storeItems.length}`}
             game={game}
             onClose={onClose}
             onSelectUserGame={onSelectUserGame}
@@ -162,6 +164,7 @@ function GameDetailContent({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isRefreshingStore, setIsRefreshingStore] = useState(false);
   const [isUnlinking, setIsUnlinking] = useState(false);
+  const [isUpdatingConfirmation, setIsUpdatingConfirmation] = useState(false);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [showRelinkDialog, setShowRelinkDialog] = useState(false);
@@ -348,6 +351,29 @@ function GameDetailContent({
       );
     } finally {
       setIsRefreshingStore(false);
+    }
+  };
+
+  const handleToggleLinkConfirmed = async (confirmed: boolean) => {
+    setIsUpdatingConfirmation(true);
+    try {
+      await updateUserGame({
+        userGameId: game._id,
+        linkConfirmed: confirmed,
+      });
+      toast.success(
+        confirmed
+          ? "Game linkage approved"
+          : "Marked linkage as unconfirmed for review",
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Failed to update linkage confirmation",
+      );
+    } finally {
+      setIsUpdatingConfirmation(false);
     }
   };
 
@@ -572,7 +598,7 @@ function GameDetailContent({
             {/* Metadata + RAWG Link Management */}
             <section className="space-y-4 rounded-2xl border border-border-subtle bg-surface-subtle/50 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted">
                     Game Metadata
                   </h3>
@@ -588,9 +614,45 @@ function GameDetailContent({
                   ) : (
                     <Badge tone="warning">Unlinked</Badge>
                   )}
+                  {game.linkConfirmed ? (
+                    <Badge tone="success">
+                      <CheckCircle2 className="size-3" />
+                      Confirmed
+                    </Badge>
+                  ) : (
+                    <Badge tone="warning">
+                      <ShieldAlert className="size-3" />
+                      Unconfirmed
+                    </Badge>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {!game.linkConfirmed ? (
+                    <button
+                      type="button"
+                      disabled={isUpdatingConfirmation}
+                      onClick={() => void handleToggleLinkConfirmed(true)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-500/35 transition-colors hover:bg-emerald-500/25 disabled:opacity-50 [html[data-theme='dark']_&]:text-emerald-300"
+                    >
+                      <CheckCircle2 className="size-3" />
+                      {isUpdatingConfirmation
+                        ? "Approving..."
+                        : isLinkedToRawg
+                          ? "Approve link"
+                          : "Approve"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isUpdatingConfirmation}
+                      onClick={() => void handleToggleLinkConfirmed(false)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink disabled:opacity-50"
+                    >
+                      {isUpdatingConfirmation ? "Updating..." : "Unconfirm"}
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => setShowRelinkDialog(true)}
@@ -676,6 +738,28 @@ function GameDetailContent({
                   </button>
                 </div>
               </div>
+
+              {!game.linkConfirmed &&
+                isLinkedToRawg &&
+                game.rawgName &&
+                game.storeItems.length > 0 && (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-ink-secondary">
+                    <span className="font-semibold text-ink">
+                      Pending review:
+                    </span>{" "}
+                    Store title{" "}
+                    <span className="font-semibold text-ink">
+                      &ldquo;
+                      {game.storeItems.map((i) => i.storeTitle).join(" / ")}
+                      &rdquo;
+                    </span>{" "}
+                    matched RAWG{" "}
+                    <span className="font-semibold text-ink">
+                      &ldquo;{game.rawgName}&rdquo;
+                    </span>
+                    .
+                  </div>
+                )}
 
               {showEditMetadata && (
                 <div className="space-y-3 rounded-xl border border-border-strong/75 bg-surface p-3.5">

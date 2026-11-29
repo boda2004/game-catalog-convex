@@ -38,6 +38,7 @@ const libraryItemValidator = v.object({
   gameId: v.optional(v.id("games")),
   rawgId: v.optional(v.number()),
   rawgLinkState: rawgLinkStateValidator,
+  linkConfirmed: v.boolean(),
   name: v.string(),
   slug: v.string(),
   backgroundImage: v.optional(v.string()),
@@ -90,6 +91,7 @@ export const getLibrary = query({
       total: v.number(),
       noStore: v.number(),
       unlinked: v.number(),
+      unconfirmed: v.number(),
       byStore: v.record(v.string(), v.number()),
       byStatus: v.record(v.string(), v.number()),
     }),
@@ -115,6 +117,7 @@ export const getLibrary = query({
           total: 0,
           noStore: 0,
           unlinked: 0,
+          unconfirmed: 0,
           byStore: {},
           byStatus: {},
         },
@@ -156,6 +159,7 @@ export const getLibrary = query({
     const byStatus: Record<string, number> = {};
     let noStore = 0;
     let unlinked = 0;
+    let unconfirmed = 0;
 
     const games = [];
 
@@ -166,6 +170,9 @@ export const getLibrary = query({
 
       if (!resolved.gameId) {
         unlinked += 1;
+      }
+      if (!resolved.linkConfirmed) {
+        unconfirmed += 1;
       }
 
       for (const platform of resolved.platforms) platformSet.add(platform);
@@ -191,6 +198,7 @@ export const getLibrary = query({
         gameId: resolved.gameId,
         rawgId: resolved.rawgId,
         rawgLinkState: resolved.rawgLinkState,
+        linkConfirmed: resolved.linkConfirmed,
         name: resolved.name,
         slug: resolved.slug,
         backgroundImage: resolved.backgroundImage,
@@ -234,6 +242,7 @@ export const getLibrary = query({
         total: games.length,
         noStore,
         unlinked,
+        unconfirmed,
         byStore,
         byStatus,
       },
@@ -249,6 +258,7 @@ export const getGameDetail = query({
       gameId: v.optional(v.id("games")),
       rawgId: v.optional(v.number()),
       rawgLinkState: rawgLinkStateValidator,
+      linkConfirmed: v.boolean(),
       rawgName: v.optional(v.string()),
       steamAppId: v.optional(v.number()),
       gogId: v.optional(v.string()),
@@ -301,6 +311,7 @@ export const getGameDetail = query({
       gameId: resolved.gameId,
       rawgId: resolved.rawgId,
       rawgLinkState: resolved.rawgLinkState,
+      linkConfirmed: resolved.linkConfirmed,
       rawgName: resolved.rawgName,
       steamAppId: resolved.steamAppId,
       gogId: resolved.gogId,
@@ -355,6 +366,7 @@ export const updateUserGame = mutation({
     gogId: v.optional(v.union(v.string(), v.null())),
     epicAppName: v.optional(v.union(v.string(), v.null())),
     customMetadata: v.optional(v.union(customGameMetadataValidator, v.null())),
+    linkConfirmed: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -404,6 +416,9 @@ export const updateUserGame = mutation({
       ...(args.customMetadata !== undefined
         ? { customMetadata: sanitizeCustomMetadata(args.customMetadata) }
         : {}),
+      ...(args.linkConfirmed !== undefined
+        ? { linkConfirmed: args.linkConfirmed }
+        : {}),
     });
 
     return null;
@@ -438,6 +453,8 @@ export const updateOwnedGameByRawgId = mutation({
       stores: args.stores,
       storeMergeMode: "replace",
       status: args.status,
+      rawgLinkState: "manual",
+      linkConfirmed: true,
     });
   },
 });

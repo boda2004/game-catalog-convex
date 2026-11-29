@@ -486,5 +486,176 @@ describe("Convex backend games, relink/unlink, merge/split & migrations", () => 
     expect(splitRow?.stores).toEqual(["gog"]);
     expect(splitRow?.name).toBe("Game Alpha Classic");
     expect(splitRow?.gogId).toBe("2002");
+    expect(splitRow?.linkConfirmed).toBe(false);
+  });
+
+  it("auto-confirms exact title matches, flags fuzzy/unlinked rows, and supports backfill", async () => {
+    const t = createTest();
+    const userId = await t.run(async (ctx) => ctx.db.insert("users", {}));
+
+    // Exact title match (ignoring trademark symbol) -> auto-confirmed
+    const exactMatch = await t.mutation(
+      internal.gamesInternal.upsertGameForUserInternal,
+      {
+        userId,
+        game: {
+          rawgId: 1001,
+          name: "Hades",
+          slug: "hades",
+          platforms: ["PC"],
+          genres: ["Action"],
+          developers: ["Supergiant Games"],
+          publishers: ["Supergiant Games"],
+          tags: [],
+        },
+        stores: ["steam"],
+        storeItem: {
+          store: "steam",
+          externalId: "1145360",
+          storeTitle: "Hades™",
+          steamAppId: 1145360,
+        },
+      },
+    );
+
+    // Fuzzy / edition mismatch -> NOT auto-confirmed (needs manual review)
+    const fuzzyMatch = await t.mutation(
+      internal.gamesInternal.upsertGameForUserInternal,
+      {
+        userId,
+        game: {
+          rawgId: 1002,
+          name: "Control",
+          slug: "control",
+          platforms: ["PC"],
+          genres: ["Action"],
+          developers: ["Remedy Entertainment"],
+          publishers: ["505 Games"],
+          tags: [],
+        },
+        stores: ["steam"],
+        storeItem: {
+          store: "steam",
+          externalId: "870780",
+          storeTitle: "Control Ultimate Edition",
+          steamAppId: 870780,
+        },
+      },
+    );
+
+    // Auto-unlinked store game -> NOT confirmed
+    const unlinkedRow = await t.mutation(
+      internal.gamesInternal.upsertUnlinkedStoreGameInternal,
+      {
+        userId,
+        stores: ["gog"],
+        storeItem: {
+          store: "gog",
+          externalId: "9999",
+          storeTitle: "Obscure DRM-Free Indie",
+          gogId: "9999",
+        },
+      },
+    );
+
+    const exactDetail = await readResolvedDetail(t, exactMatch.userGameId);
+    const fuzzyDetail = await readResolvedDetail(t, fuzzyMatch.userGameId);
+    const unlinkedDetail = await readResolvedDetail(t, unlinkedRow.userGameId);
+
+    expect(exactDetail?.linkConfirmed).toBe(true);
+    expect(fuzzyDetail?.linkConfirmed).toBe(false);
+    expect(unlinkedDetail?.linkConfirmed).toBe(false);
+
+    // Manual relink confirms linkage automatically
+    await t.mutation(internal.gamesInternal.relinkUserGameInternal, {
+      userId,
+      userGameId: fuzzyMatch.userGameId,
+      existingGameId: fuzzyMatch.gameId,
+    });
+    const relinkedDetail = await readResolvedDetail(t, fuzzyMatch.userGameId);
+    expect(relinkedDetail?.rawgLinkState).toBe("manual");
+    expect(relinkedDetail?.linkConfirmed).toBe(true);
+
+    // Manual unlink marks decision confirmed
+    await t.mutation(internal.gamesInternal.unlinkUserGameInternal, {
+      userId,
+      userGameId: exactMatch.userGameId,
+    });
+    const manuallyUnlinked = await readResolvedDetail(t, exactMatch.userGameId);
+    expect(manuallyUnlinked?.rawgLinkState).toBe("unlinked");
+    expect(manuallyUnlinked?.linkConfirmed).toBe(true);
+
+    // Legacy rows without linkConfirmed are resolved and backfilled accurately
+    const { legacyExactId, legacyFuzzyId } = await t.run(async (ctx) => {
+      const gExact = await ctx.db.insert("games", {
+        rawgId: 2001,
+        name: "Celeste",
+        slug: "celeste",
+        platforms: ["PC"],
+        genres: ["Platformer"],
+        developers: [],
+        publishers: [],
+        tags: [],
+        addedAt: Date.now(),
+      });
+      const ugExact = await ctx.db.insert("userGames", {
+        userId,
+        gameId: gExact,
+        rawgLinkState: "auto",
+        addedAt: Date.now(),
+        stores: ["steam"],
+      });
+      await ctx.db.insert("userStoreItems", {
+        userId,
+        userGameId: ugExact,
+        store: "steam",
+        externalId: "504230",
+        storeTitle: "Celeste",
+        lastSyncedAt: Date.now(),
+      });
+
+      const gFuzzy = await ctx.db.insert("games", {
+        rawgId: 2002,
+        name: "Skyrim",
+        slug: "skyrim",
+        platforms: ["PC"],
+        genres: ["RPG"],
+        developers: [],
+        publishers: [],
+        tags: [],
+        addedAt: Date.now(),
+      });
+      const ugFuzzy = await ctx.db.insert("userGames", {
+        userId,
+        gameId: gFuzzy,
+        rawgLinkState: "auto",
+        addedAt: Date.now(),
+        stores: ["steam"],
+      });
+      await ctx.db.insert("userStoreItems", {
+        userId,
+        userGameId: ugFuzzy,
+        store: "steam",
+        externalId: "489830",
+        storeTitle: "The Elder Scrolls V: Skyrim Special Edition",
+        lastSyncedAt: Date.now(),
+      });
+
+      return { legacyExactId: ugExact, legacyFuzzyId: ugFuzzy };
+    });
+
+    const backfill = await t.mutation(
+      internal.migrations.backfillUserGameLinkConfirmed,
+      { cursor: null },
+    );
+    expect(backfill.updated).toBe(2);
+    expect(backfill.isDone).toBe(true);
+
+    const [migratedExact, migratedFuzzy] = await t.run(async (ctx) => [
+      await ctx.db.get(legacyExactId),
+      await ctx.db.get(legacyFuzzyId),
+    ]);
+    expect(migratedExact?.linkConfirmed).toBe(true);
+    expect(migratedFuzzy?.linkConfirmed).toBe(false);
   });
 });

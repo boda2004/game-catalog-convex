@@ -1,4 +1,4 @@
-import { Check, Clock, Gamepad2, Star, Unlink } from "lucide-react";
+import { Check, CheckCircle2, Clock, Gamepad2, Star, Unlink } from "lucide-react";
 import { motion } from "motion/react";
 import type { Id } from "../../../convex/_generated/dataModel";
 import {
@@ -20,6 +20,9 @@ interface GameGridProps {
   selectionMode?: boolean;
   selectedIds?: ReadonlySet<Id<"userGames">>;
   onToggleSelect?: (userGameId: Id<"userGames">) => void;
+  reviewMode?: boolean;
+  approvingIds?: ReadonlySet<Id<"userGames">>;
+  onApproveLink?: (userGameId: Id<"userGames">, name: string) => void;
 }
 
 export function GameGrid({
@@ -30,6 +33,9 @@ export function GameGrid({
   selectionMode = false,
   selectedIds,
   onToggleSelect,
+  reviewMode = false,
+  approvingIds,
+  onApproveLink,
 }: GameGridProps) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
@@ -38,6 +44,13 @@ export function GameGrid({
         const playtime = formatPlaytime(game.playtimeMinutes);
         const heroicTargets = getHeroicLaunchTargets(game);
         const isSelectedForMerge = selectionMode && selectedIds?.has(game._id);
+        const isApproving = Boolean(approvingIds?.has(game._id));
+        const mismatchedStoreTitles = reviewMode
+          ? (game.storeTitles ?? []).filter(
+              (title) =>
+                title.trim().toLowerCase() !== game.name.trim().toLowerCase(),
+            )
+          : [];
 
         const handleCardActivate = () => {
           if (selectionMode && onToggleSelect) {
@@ -185,6 +198,14 @@ export function GameGrid({
                 <h3 className="font-display line-clamp-1 text-[15px] font-bold tracking-tight text-ink transition-colors group-hover:text-primary">
                   {game.name}
                 </h3>
+                {mismatchedStoreTitles.length > 0 && (
+                  <p
+                    className="mt-0.5 line-clamp-1 text-[11px] font-medium text-amber-600 [html[data-theme='dark']_&]:text-amber-300"
+                    title={`Store title: ${mismatchedStoreTitles.join(" · ")}`}
+                  >
+                    Store: {mismatchedStoreTitles.join(" · ")}
+                  </p>
+                )}
                 {game.genres.length > 0 && (
                   <div className="mt-1 flex flex-wrap items-center gap-1">
                     {game.genres.slice(0, 3).map((genre) => (
@@ -233,8 +254,8 @@ export function GameGrid({
                 </div>
               )}
 
-              {/* Footer: Stores + Heroic quick launch */}
-              {game.stores.length > 0 && (
+              {/* Footer: Stores + Heroic quick launch / Review approve */}
+              {(game.stores.length > 0 || (reviewMode && !game.linkConfirmed)) && (
                 <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-border-subtle/70 pt-3">
                   {game.stores.map((store) => (
                     <span
@@ -253,13 +274,28 @@ export function GameGrid({
                       {STORE_META[store].shortLabel}
                     </span>
                   ))}
-                  {heroicTargets.length > 0 && (
-                    <HeroicLaunchButton
-                      targets={heroicTargets}
-                      mode="compact"
-                      stopPropagation
-                      className="ml-auto"
-                    />
+                  {reviewMode && !game.linkConfirmed && onApproveLink ? (
+                    <button
+                      type="button"
+                      disabled={isApproving}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onApproveLink(game._id, game.name);
+                      }}
+                      className="ml-auto inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-500/35 transition-colors hover:bg-emerald-500/25 disabled:opacity-50 [html[data-theme='dark']_&]:text-emerald-300"
+                    >
+                      <CheckCircle2 className="size-3" />
+                      {isApproving ? "Approving..." : "Approve"}
+                    </button>
+                  ) : (
+                    heroicTargets.length > 0 && (
+                      <HeroicLaunchButton
+                        targets={heroicTargets}
+                        mode="compact"
+                        stopPropagation
+                        className="ml-auto"
+                      />
+                    )
                   )}
                 </div>
               )}

@@ -43,6 +43,7 @@ export interface CatalogUrlState {
   stores: StoreFilter[];
   statuses: GameStatus[];
   unlinkedOnly: boolean;
+  unconfirmedOnly: boolean;
   sortBy: SortField;
   sortOrder: SortOrder;
   page: number;
@@ -86,6 +87,9 @@ export function parseCatalogUrl(search: string): CatalogUrlState {
   const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
 
   const unlinkedOnly = params.get("unlinked") === "1";
+  const unconfirmedOnly =
+    params.get("review") === "unconfirmed" ||
+    params.get("unconfirmed") === "1";
 
   const gameId = params.get("game") || null;
 
@@ -96,6 +100,7 @@ export function parseCatalogUrl(search: string): CatalogUrlState {
     stores,
     statuses,
     unlinkedOnly,
+    unconfirmedOnly,
     sortBy,
     sortOrder,
     page,
@@ -112,6 +117,7 @@ export function serializeCatalogUrl(state: CatalogUrlState): string {
   if (state.stores.length > 0) params.set("stores", state.stores.join(","));
   if (state.statuses.length > 0) params.set("status", state.statuses.join(","));
   if (state.unlinkedOnly) params.set("unlinked", "1");
+  if (state.unconfirmedOnly) params.set("review", "unconfirmed");
   if (state.sortBy !== "userAddedAt") params.set("sort", state.sortBy);
   if (state.sortOrder !== "desc") params.set("dir", state.sortOrder);
   if (state.page > 1) params.set("page", String(state.page));
@@ -130,6 +136,19 @@ function writeUrl(next: CatalogUrlState, mode: "replace" | "push" = "replace") {
   } else {
     window.history.replaceState(null, "", target);
   }
+}
+
+export function activateUnconfirmedReviewInUrl() {
+  const current = parseCatalogUrl(window.location.search);
+  writeUrl(
+    {
+      ...current,
+      unconfirmedOnly: true,
+      page: 1,
+    },
+    "push",
+  );
+  window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
 export function useCatalogUrlState() {
@@ -242,6 +261,16 @@ export function useCatalogUrlState() {
     [update],
   );
 
+  const setUnconfirmedOnly = useCallback(
+    (unconfirmedOnly: boolean) =>
+      update((prev) => ({
+        ...prev,
+        unconfirmedOnly,
+        page: 1,
+      })),
+    [update],
+  );
+
   const clearAllFilters = useCallback(
     () =>
       update((prev) => ({
@@ -252,6 +281,7 @@ export function useCatalogUrlState() {
         stores: [],
         statuses: [],
         unlinkedOnly: false,
+        unconfirmedOnly: false,
         page: 1,
       })),
     [update],
@@ -290,6 +320,7 @@ export function useCatalogUrlState() {
     clearStores,
     clearStatuses,
     toggleUnlinkedOnly,
+    setUnconfirmedOnly,
     clearAllFilters,
     setSort,
     setPage,

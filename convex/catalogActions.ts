@@ -85,6 +85,8 @@ export const addGameByRawgId = action({
           stores: args.stores ?? [],
           storeMergeMode: "replace",
           status: args.status,
+          rawgLinkState: "manual",
+          linkConfirmed: true,
         },
       );
     }
@@ -98,6 +100,8 @@ export const addGameByRawgId = action({
         stores: args.stores ?? [],
         storeMergeMode: "replace",
         status: args.status,
+        rawgLinkState: "manual",
+        linkConfirmed: true,
       },
     );
   },
