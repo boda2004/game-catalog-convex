@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.0](https://github.com/boda2004/game-catalog-convex/compare/v2.3.0...v2.4.0) (2026-11-29)
+
+
+### Features
+
+* add linked store accounts and sync for Steam, GOG, and Epic ([#35](https://github.com/boda2004/game-catalog-convex/issues/35)) ([7f0da75](https://github.com/boda2004/game-catalog-convex/commit/7f0da757e7abd1312493372fabd940c717f438f1))
+
 ## [2.3.0](https://github.com/boda2004/game-catalog-convex/compare/v2.2.0...v2.3.0) (2026-11-27)
 
 
