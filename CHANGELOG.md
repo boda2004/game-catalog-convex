@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.6.1](https://github.com/boda2004/game-catalog-convex/compare/v2.6.0...v2.6.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* simplify linked stores navigation to single Link & sync stores entry ([#43](https://github.com/boda2004/game-catalog-convex/issues/43)) ([8cc5648](https://github.com/boda2004/game-catalog-convex/commit/8cc5648402b0f7e3d5b1c7227d521763164d67e9))
+
 ## [2.6.0](https://github.com/boda2004/game-catalog-convex/compare/v2.5.0...v2.6.0) (2026-11-29)
 
 
