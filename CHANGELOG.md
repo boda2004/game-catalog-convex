@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.7.0](https://github.com/boda2004/game-catalog-convex/compare/v2.6.1...v2.7.0) (2026-11-29)
+
+
+### Features
+
+* add game linkage confirmation flag and hidden manual review filter ([#47](https://github.com/boda2004/game-catalog-convex/issues/47)) ([cf6bdc1](https://github.com/boda2004/game-catalog-convex/commit/cf6bdc177e968acf479e1d6a038878c33e655b6f))
+
+
+### Bug Fixes
+
+* move custom component classes into [@layer](https://github.com/layer) components ([#45](https://github.com/boda2004/game-catalog-convex/issues/45)) ([ef20956](https://github.com/boda2004/game-catalog-convex/commit/ef209568c664fe03aec7d62c355c76635ebae930))
+
 ## [2.6.1](https://github.com/boda2004/game-catalog-convex/compare/v2.6.0...v2.6.1) (2026-11-29)
 
 
