@@ -116,9 +116,15 @@ function extractPlatformNames(items?: RawgPlatformEntry[] | null): string[] {
     .filter((name): name is string => typeof name === "string" && name.length > 0);
 }
 
+export interface RawgStoreIdentifiers {
+  steamAppId?: number;
+  gogId?: string;
+  epicAppName?: string;
+}
+
 export function normalizeRawgGame(
   raw: RawgApiGame,
-  extra?: { steamAppId?: number },
+  extra?: RawgStoreIdentifiers,
 ): NormalizedGameInput {
   return {
     rawgId: raw.id,
@@ -126,6 +132,8 @@ export function normalizeRawgGame(
     slug: raw.slug,
     normalizedName: normalizeGameName(raw.name),
     steamAppId: extra?.steamAppId,
+    gogId: extra?.gogId,
+    epicAppName: extra?.epicAppName,
     backgroundImage: raw.background_image ?? undefined,
     released: raw.released ?? undefined,
     rating: typeof raw.rating === "number" ? raw.rating : undefined,
@@ -174,7 +182,7 @@ export async function searchRawgGames(
 export async function fetchRawgGameDetails(
   rawgId: number,
   apiKey: string,
-  extra?: { steamAppId?: number },
+  extra?: RawgStoreIdentifiers,
 ): Promise<NormalizedGameInput> {
   const response = await rawgFetchWithRetry(
     `https://api.rawg.io/api/games/${rawgId}?key=${encodeURIComponent(apiKey)}`,
@@ -189,7 +197,7 @@ export async function fetchRawgGameDetails(
 export async function searchAndFetchBestRawgGame(
   gameName: string,
   apiKey: string,
-  extra?: { steamAppId?: number },
+  extra?: RawgStoreIdentifiers,
 ): Promise<NormalizedGameInput | null> {
   const results = await searchRawgGames(gameName, apiKey, 5);
   if (results.length === 0) return null;

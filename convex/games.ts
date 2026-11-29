@@ -42,6 +42,8 @@ const libraryItemValidator = v.object({
   status: v.optional(gameStatusValidator),
   userRating: v.optional(v.number()),
   playtimeMinutes: v.optional(v.number()),
+  gogId: v.optional(v.string()),
+  epicAppName: v.optional(v.string()),
 });
 
 /**
@@ -90,6 +92,8 @@ export const getLibrary = query({
         status?: GameStatus;
         userRating?: number;
         playtimeMinutes?: number;
+        gogId?: string;
+        epicAppName?: string;
       }
     >();
 
@@ -102,6 +106,8 @@ export const getLibrary = query({
         existing.addedAt = Math.min(existing.addedAt, rel.addedAt);
         existing.status = existing.status ?? rel.status;
         existing.userRating = existing.userRating ?? rel.userRating;
+        existing.gogId = existing.gogId ?? rel.gogId;
+        existing.epicAppName = existing.epicAppName ?? rel.epicAppName;
         if (rel.playtimeMinutes !== undefined) {
           existing.playtimeMinutes = Math.max(
             existing.playtimeMinutes ?? 0,
@@ -116,6 +122,8 @@ export const getLibrary = query({
           status: rel.status,
           userRating: rel.userRating,
           playtimeMinutes: rel.playtimeMinutes,
+          gogId: rel.gogId,
+          epicAppName: rel.epicAppName,
         });
       }
     }
@@ -176,6 +184,8 @@ export const getLibrary = query({
         status: rel.status,
         userRating: rel.userRating,
         playtimeMinutes: rel.playtimeMinutes,
+        gogId: rel.gogId ?? game.gogId,
+        epicAppName: rel.epicAppName ?? game.epicAppName,
       });
     }
 
@@ -213,6 +223,8 @@ export const getGameDetail = query({
       _id: v.id("games"),
       rawgId: v.number(),
       steamAppId: v.optional(v.number()),
+      gogId: v.optional(v.string()),
+      epicAppName: v.optional(v.string()),
       name: v.string(),
       slug: v.string(),
       backgroundImage: v.optional(v.string()),
@@ -253,14 +265,20 @@ export const getGameDetail = query({
 
     const primary = relations[0];
     let stores: StoreId[] = [];
+    let userGogId: string | undefined;
+    let userEpicAppName: string | undefined;
     for (const rel of relations) {
       stores = mergeStores(stores, getEffectiveStores(rel));
+      userGogId = userGogId ?? rel.gogId;
+      userEpicAppName = userEpicAppName ?? rel.epicAppName;
     }
 
     return {
       _id: game._id,
       rawgId: game.rawgId,
       steamAppId: game.steamAppId,
+      gogId: userGogId ?? game.gogId,
+      epicAppName: userEpicAppName ?? game.epicAppName,
       name: game.name,
       slug: game.slug,
       backgroundImage: game.backgroundImage,
@@ -295,6 +313,8 @@ export const updateUserGame = mutation({
     status: v.optional(v.union(gameStatusValidator, v.null())),
     userRating: v.optional(v.union(v.number(), v.null())),
     notes: v.optional(v.union(v.string(), v.null())),
+    gogId: v.optional(v.union(v.string(), v.null())),
+    epicAppName: v.optional(v.union(v.string(), v.null())),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -321,8 +341,12 @@ export const updateUserGame = mutation({
 
     const [primary, ...duplicates] = relations;
     let currentStores = getEffectiveStores(primary);
+    let currentGogId = primary.gogId;
+    let currentEpicAppName = primary.epicAppName;
     for (const dup of duplicates) {
       currentStores = mergeStores(currentStores, getEffectiveStores(dup));
+      currentGogId = currentGogId ?? dup.gogId;
+      currentEpicAppName = currentEpicAppName ?? dup.epicAppName;
       await ctx.db.delete(dup._id);
     }
 
@@ -343,6 +367,20 @@ export const updateUserGame = mutation({
       ...(args.notes !== undefined
         ? { notes: args.notes?.trim() ? args.notes.trim() : undefined }
         : {}),
+      ...(args.gogId !== undefined
+        ? { gogId: args.gogId?.trim() ? args.gogId.trim() : undefined }
+        : currentGogId !== primary.gogId
+          ? { gogId: currentGogId }
+          : {}),
+      ...(args.epicAppName !== undefined
+        ? {
+            epicAppName: args.epicAppName?.trim()
+              ? args.epicAppName.trim()
+              : undefined,
+          }
+        : currentEpicAppName !== primary.epicAppName
+          ? { epicAppName: currentEpicAppName }
+          : {}),
     });
 
     return null;

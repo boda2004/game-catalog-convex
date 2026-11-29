@@ -17,6 +17,8 @@ export interface UpsertGameForUserParams {
   storeMergeMode?: "merge" | "replace";
   status?: GameStatus;
   playtimeMinutes?: number;
+  gogId?: string;
+  epicAppName?: string;
 }
 
 export async function ensureGameDocument(
@@ -37,6 +39,12 @@ export async function ensureGameDocument(
     if (game.steamAppId !== undefined && existing.steamAppId === undefined) {
       patch.steamAppId = game.steamAppId;
     }
+    if (game.gogId !== undefined && existing.gogId === undefined) {
+      patch.gogId = game.gogId;
+    }
+    if (game.epicAppName !== undefined && existing.epicAppName === undefined) {
+      patch.epicAppName = game.epicAppName;
+    }
     if (Object.keys(patch).length > 0) {
       await ctx.db.patch(existing._id, patch);
     }
@@ -50,6 +58,8 @@ export async function ensureGameDocument(
     slug: game.slug,
     normalizedName,
     steamAppId: game.steamAppId,
+    gogId: game.gogId,
+    epicAppName: game.epicAppName,
     backgroundImage: game.backgroundImage,
     released: game.released,
     rating: game.rating,
@@ -77,6 +87,8 @@ export async function linkExistingGameToUser(
     storeMergeMode?: "merge" | "replace";
     status?: GameStatus;
     playtimeMinutes?: number;
+    gogId?: string;
+    epicAppName?: string;
   },
 ): Promise<{ gameId: Id<"games">; alreadyOwned: boolean }> {
   const existingRows = await ctx.db
@@ -87,13 +99,19 @@ export async function linkExistingGameToUser(
     .collect();
 
   const incomingStores = normalizeStores(params.stores ?? []);
+  const cleanGogId = params.gogId?.trim() || undefined;
+  const cleanEpicAppName = params.epicAppName?.trim() || undefined;
 
   if (existingRows.length > 0) {
     const [primary, ...duplicates] = existingRows;
     // Consolidate any legacy duplicate rows cleanly
     let mergedExisting = getEffectiveStores(primary);
+    let mergedGogId = primary.gogId;
+    let mergedEpicAppName = primary.epicAppName;
     for (const dup of duplicates) {
       mergedExisting = mergeStores(mergedExisting, getEffectiveStores(dup));
+      mergedGogId = mergedGogId ?? dup.gogId;
+      mergedEpicAppName = mergedEpicAppName ?? dup.epicAppName;
       await ctx.db.delete(dup._id);
     }
 
@@ -101,6 +119,9 @@ export async function linkExistingGameToUser(
       params.storeMergeMode === "replace"
         ? incomingStores
         : mergeStores(mergedExisting, incomingStores);
+
+    const nextGogId = cleanGogId ?? mergedGogId;
+    const nextEpicAppName = cleanEpicAppName ?? mergedEpicAppName;
 
     await ctx.db.patch(primary._id, {
       stores: nextStores,
@@ -116,6 +137,10 @@ export async function linkExistingGameToUser(
             ),
           }
         : {}),
+      ...(nextGogId !== undefined ? { gogId: nextGogId } : {}),
+      ...(nextEpicAppName !== undefined
+        ? { epicAppName: nextEpicAppName }
+        : {}),
     });
 
     return { gameId: params.gameId, alreadyOwned: true };
@@ -129,6 +154,10 @@ export async function linkExistingGameToUser(
     ...(params.status !== undefined ? { status: params.status } : {}),
     ...(params.playtimeMinutes !== undefined
       ? { playtimeMinutes: params.playtimeMinutes }
+      : {}),
+    ...(cleanGogId !== undefined ? { gogId: cleanGogId } : {}),
+    ...(cleanEpicAppName !== undefined
+      ? { epicAppName: cleanEpicAppName }
       : {}),
   });
 
@@ -147,5 +176,7 @@ export async function upsertGameForUser(
     storeMergeMode: params.storeMergeMode,
     status: params.status,
     playtimeMinutes: params.playtimeMinutes,
+    gogId: params.gogId ?? params.game.gogId,
+    epicAppName: params.epicAppName ?? params.game.epicAppName,
   });
 }

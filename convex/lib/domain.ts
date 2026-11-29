@@ -77,6 +77,8 @@ export const normalizedGameValidator = v.object({
   slug: v.string(),
   normalizedName: v.optional(v.string()),
   steamAppId: v.optional(v.number()),
+  gogId: v.optional(v.string()),
+  epicAppName: v.optional(v.string()),
   backgroundImage: v.optional(v.string()),
   released: v.optional(v.string()),
   rating: v.optional(v.number()),

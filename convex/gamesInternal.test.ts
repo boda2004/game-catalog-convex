@@ -129,4 +129,70 @@ describe("Convex backend games & migrations", () => {
     expect(migrated.userGame?.ownedOnEpic).toBeUndefined();
     expect(migrated.userGame?.ownedOnGog).toBeUndefined();
   });
+
+  it("persists and matches gogId and epicAppName on games and userGames", async () => {
+    const t = convexTest(schema, modules);
+
+    const userId = await t.run(async (ctx) => {
+      return await ctx.db.insert("users", {});
+    });
+
+    const created = await t.mutation(
+      internal.gamesInternal.upsertGameForUserInternal,
+      {
+        userId,
+        game: {
+          rawgId: 58175,
+          name: "Control",
+          slug: "control",
+          epicAppName: "Calluna",
+          platforms: ["PC"],
+          genres: ["Action"],
+          developers: ["Remedy Entertainment"],
+          publishers: ["505 Games"],
+          tags: [],
+        },
+        stores: ["epic"],
+        epicAppName: "Calluna",
+      },
+    );
+
+    const byEpic = await t.query(internal.gamesInternal.findLocalGameMatch, {
+      name: "Completely Different Name",
+      epicAppName: "Calluna",
+    });
+    expect(byEpic?._id).toBe(created.gameId);
+
+    // Syncing GOG on the same game merges stores and stores gogId on both game & userGame
+    await t.mutation(internal.gamesInternal.linkExistingGameForUserInternal, {
+      userId,
+      gameId: created.gameId,
+      gogId: "1495134320",
+      stores: ["gog"],
+      storeMergeMode: "merge",
+    });
+
+    const byGog = await t.query(internal.gamesInternal.findLocalGameMatch, {
+      name: "Another Name",
+      gogId: "1495134320",
+    });
+    expect(byGog?._id).toBe(created.gameId);
+
+    const stored = await t.run(async (ctx) => {
+      const game = await ctx.db.get(created.gameId);
+      const userGame = await ctx.db
+        .query("userGames")
+        .withIndex("by_user_and_game", (q) =>
+          q.eq("userId", userId).eq("gameId", created.gameId),
+        )
+        .unique();
+      return { game, userGame };
+    });
+
+    expect(stored.game?.epicAppName).toBe("Calluna");
+    expect(stored.game?.gogId).toBe("1495134320");
+    expect(stored.userGame?.epicAppName).toBe("Calluna");
+    expect(stored.userGame?.gogId).toBe("1495134320");
+    expect(stored.userGame?.stores).toEqual(["epic", "gog"]);
+  });
 });
