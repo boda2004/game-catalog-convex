@@ -3,6 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import {
   Calendar,
   Check,
+  ChevronDown,
   Clock,
   ExternalLink,
   Gamepad2,
@@ -10,6 +11,7 @@ import {
   Save,
   Star,
   Trash2,
+  Wrench,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -36,7 +38,12 @@ import {
   type GameStatus,
   type StoreId,
 } from "@/lib/catalog";
+import {
+  getHeroicLaunchTargets,
+  getMissingHeroicIdStores,
+} from "@/lib/heroic";
 import { cn } from "@/lib/utils";
+import { HeroicLaunchButton } from "./HeroicLaunchButton";
 
 type GameDetail = NonNullable<
   FunctionReturnType<typeof api.games.getGameDetail>
@@ -69,7 +76,7 @@ export function GameDetailDialog({ gameId, onClose }: GameDetailDialogProps) {
           </div>
         ) : (
           <GameDetailContent
-            key={`${game._id}:${game.stores.join(",")}:${game.status ?? ""}:${game.userRating ?? ""}:${game.notes ?? ""}`}
+            key={`${game._id}:${game.stores.join(",")}:${game.status ?? ""}:${game.userRating ?? ""}:${game.notes ?? ""}:${game.gogId ?? ""}:${game.epicAppName ?? ""}`}
             game={game}
             onClose={onClose}
           />
@@ -97,11 +104,26 @@ function GameDetailContent({
   );
   const [hoveredStar, setHoveredStar] = useState<number | null>(null);
   const [notes, setNotes] = useState(game.notes ?? "");
+  const [epicAppName, setEpicAppName] = useState(game.epicAppName ?? "");
+  const [gogId, setGogId] = useState(game.gogId ?? "");
+  const [showHeroicIds, setShowHeroicIds] = useState(false);
   const [showAllTags, setShowAllTags] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+
+  const hasHeroicStore = stores.includes("epic") || stores.includes("gog");
+  const heroicTargets = getHeroicLaunchTargets({
+    stores,
+    epicAppName,
+    gogId,
+  });
+  const missingHeroicStores = getMissingHeroicIdStores({
+    stores,
+    epicAppName,
+    gogId,
+  });
 
   const toggleStore = (store: StoreId) => {
     setIsDirty(true);
@@ -119,6 +141,8 @@ function GameDetailContent({
         status,
         userRating,
         notes: notes.trim() ? notes.trim() : null,
+        epicAppName: epicAppName.trim() ? epicAppName.trim() : null,
+        gogId: gogId.trim() ? gogId.trim() : null,
       });
       setIsDirty(false);
       toast.success("Changes saved");
@@ -361,8 +385,56 @@ function GameDetailContent({
             </section>
           </div>
 
-          {/* Right column: My Collection Inspector */}
+          {/* Right column: Heroic Launcher + My Collection Inspector */}
           <div className="space-y-4">
+            {heroicTargets.length > 0 && (
+              <div className="space-y-2 rounded-2xl border border-primary/30 bg-primary-soft/35 p-3.5">
+                <HeroicLaunchButton
+                  targets={heroicTargets}
+                  mode="full"
+                  variant="primary"
+                  align="end"
+                  className="w-full"
+                />
+                {missingHeroicStores.length > 0 && (
+                  <p className="text-[11px] leading-relaxed text-ink-secondary">
+                    Re-sync{" "}
+                    {missingHeroicStores
+                      .map((s) => STORE_META[s].label)
+                      .join(" & ")}{" "}
+                    or{" "}
+                    <button
+                      type="button"
+                      onClick={() => setShowHeroicIds(true)}
+                      className="font-semibold text-primary hover:underline"
+                    >
+                      set its Heroic ID
+                    </button>{" "}
+                    to launch from all owned stores.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {heroicTargets.length === 0 && hasHeroicStore && (
+              <div className="flex items-center justify-between gap-2 rounded-2xl border border-border-subtle bg-surface-subtle/50 px-3.5 py-2.5 text-xs text-ink-secondary">
+                <span>
+                  Re-sync{" "}
+                  {missingHeroicStores
+                    .map((s) => STORE_META[s].shortLabel)
+                    .join(" / ")}{" "}
+                  to launch in Heroic.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowHeroicIds(true)}
+                  className="shrink-0 font-semibold text-primary hover:underline"
+                >
+                  Set ID
+                </button>
+              </div>
+            )}
+
             <div className="space-y-5 rounded-2xl border border-border-strong/70 bg-surface-subtle/60 p-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-sm font-bold text-ink">
@@ -505,6 +577,71 @@ function GameDetailContent({
                   })}
                 </div>
               </div>
+
+              {/* Heroic Launcher IDs (collapsible, shown only for Epic/GOG games) */}
+              {hasHeroicStore && (
+                <div className="rounded-xl border border-border-subtle/80 bg-surface/60">
+                  <button
+                    type="button"
+                    onClick={() => setShowHeroicIds((v) => !v)}
+                    aria-expanded={showHeroicIds}
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Wrench className="size-3.5 text-ink-muted" />
+                      Heroic Launcher IDs
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        "size-3.5 text-ink-muted transition-transform",
+                        showHeroicIds && "rotate-180",
+                      )}
+                    />
+                  </button>
+                  {showHeroicIds && (
+                    <div className="space-y-2.5 border-t border-border-subtle/70 px-3 pb-3 pt-2.5">
+                      {stores.includes("epic") && (
+                        <label className="block space-y-1">
+                          <span className="block text-[11px] font-semibold text-ink-muted">
+                            Epic App Name (Legendary)
+                          </span>
+                          <input
+                            type="text"
+                            value={epicAppName}
+                            onChange={(e) => {
+                              setEpicAppName(e.target.value);
+                              setIsDirty(true);
+                            }}
+                            placeholder="e.g. Calluna or 028263f54a874e35..."
+                            className="input-field font-mono text-xs"
+                          />
+                        </label>
+                      )}
+                      {stores.includes("gog") && (
+                        <label className="block space-y-1">
+                          <span className="block text-[11px] font-semibold text-ink-muted">
+                            GOG Product ID
+                          </span>
+                          <input
+                            type="text"
+                            value={gogId}
+                            onChange={(e) => {
+                              setGogId(e.target.value);
+                              setIsDirty(true);
+                            }}
+                            placeholder="e.g. 1207664663"
+                            className="input-field font-mono text-xs"
+                          />
+                        </label>
+                      )}
+                      <p className="text-[11px] leading-relaxed text-ink-muted">
+                        Filled automatically when syncing linked Epic or GOG
+                        accounts.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Personal Notes */}
               <label className="block space-y-2">

@@ -23,6 +23,8 @@ const MAX_CONCURRENCY = 2;
 const importQueueItemValidator = v.object({
   queryName: v.string(),
   steamAppId: v.optional(v.number()),
+  gogId: v.optional(v.string()),
+  epicAppName: v.optional(v.string()),
   playtimeMinutes: v.optional(v.number()),
 });
 
@@ -373,6 +375,8 @@ export const processImportChunk = internalAction({
             {
               name: item.queryName,
               steamAppId: item.steamAppId,
+              gogId: item.gogId,
+              epicAppName: item.epicAppName,
             },
           );
 
@@ -383,6 +387,8 @@ export const processImportChunk = internalAction({
                 userId: args.userId,
                 gameId: cached._id,
                 steamAppId: item.steamAppId,
+                gogId: item.gogId,
+                epicAppName: item.epicAppName,
                 stores: args.stores,
                 storeMergeMode: "merge",
                 playtimeMinutes: item.playtimeMinutes,
@@ -402,7 +408,11 @@ export const processImportChunk = internalAction({
           const fetched = await searchAndFetchBestRawgGame(
             item.queryName,
             rawgApiKey as string,
-            { steamAppId: item.steamAppId },
+            {
+              steamAppId: item.steamAppId,
+              gogId: item.gogId,
+              epicAppName: item.epicAppName,
+            },
           );
 
           if (!fetched) {
@@ -423,6 +433,8 @@ export const processImportChunk = internalAction({
               stores: args.stores,
               storeMergeMode: "merge",
               playtimeMinutes: item.playtimeMinutes,
+              gogId: item.gogId,
+              epicAppName: item.epicAppName,
             },
           );
 

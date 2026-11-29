@@ -111,6 +111,8 @@ export const refreshGameMetadata = action({
 
     const fresh = await fetchRawgGameDetails(meta.rawgId, getRawgApiKey(), {
       steamAppId: meta.steamAppId,
+      gogId: meta.gogId,
+      epicAppName: meta.epicAppName,
     });
 
     await ctx.runMutation(internal.gamesInternal.patchGameMetadataInternal, {

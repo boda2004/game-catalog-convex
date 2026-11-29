@@ -18,6 +18,8 @@ const applicationTables = {
     slug: v.string(),
     normalizedName: v.optional(v.string()),
     steamAppId: v.optional(v.number()),
+    gogId: v.optional(v.string()),
+    epicAppName: v.optional(v.string()),
     backgroundImage: v.optional(v.string()),
     released: v.optional(v.string()),
     rating: v.optional(v.number()),
@@ -36,6 +38,8 @@ const applicationTables = {
   })
     .index("by_rawg_id", ["rawgId"])
     .index("by_steam_app_id", ["steamAppId"])
+    .index("by_gog_id", ["gogId"])
+    .index("by_epic_app_name", ["epicAppName"])
     .index("by_normalized_name", ["normalizedName"])
     .searchIndex("search_games", {
       searchField: "name",
@@ -53,6 +57,9 @@ const applicationTables = {
     userRating: v.optional(v.number()),
     notes: v.optional(v.string()),
     playtimeMinutes: v.optional(v.number()),
+    // Per-user storefront launcher identifiers (e.g. Heroic Games Launcher deeplinks)
+    gogId: v.optional(v.string()),
+    epicAppName: v.optional(v.string()),
     // Legacy store flags retained as optional for zero-downtime data compatibility
     ownedOnSteam: v.optional(v.boolean()),
     ownedOnEpic: v.optional(v.boolean()),

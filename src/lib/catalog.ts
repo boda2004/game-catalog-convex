@@ -42,6 +42,8 @@ export interface LibraryGame {
   status?: GameStatus;
   userRating?: number;
   playtimeMinutes?: number;
+  gogId?: string;
+  epicAppName?: string;
 }
 
 export interface StoreMeta {

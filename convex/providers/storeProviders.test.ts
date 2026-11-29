@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { extractEpicAuthCode } from "./epic";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { extractEpicAuthCode, fetchEpicOwnedGames } from "./epic";
 import { extractGogAuthCode } from "./gog";
 import {
   buildSteamOpenIdLoginUrl,
@@ -65,5 +65,60 @@ describe("store provider auth parsers", () => {
     expect(
       extractSteamIdFromClaimedId("https://evil.example.com/openid/id/12345"),
     ).toBeNull();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("captures Epic appName alongside catalog metadata when fetching owned games", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            records: [
+              {
+                namespace: "ns1",
+                catalogItemId: "item-control",
+                appName: "Calluna",
+                recordType: "APPLICATION",
+              },
+              {
+                namespace: "ue",
+                catalogItemId: "ue-asset",
+                appName: "IgnoredAsset",
+                recordType: "APPLICATION",
+              },
+            ],
+            responseMetadata: {},
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            "item-control": {
+              id: "item-control",
+              title: "Control",
+              namespace: "ns1",
+              categories: [{ path: "games" }],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const games = await fetchEpicOwnedGames("fake-token");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(games).toEqual([
+      {
+        catalogItemId: "item-control",
+        namespace: "ns1",
+        name: "Control",
+        appName: "Calluna",
+      },
+    ]);
   });
 });

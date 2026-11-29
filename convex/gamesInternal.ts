@@ -35,6 +35,8 @@ export const getGameMetaForRefresh = internalQuery({
       _id: v.id("games"),
       rawgId: v.number(),
       steamAppId: v.optional(v.number()),
+      gogId: v.optional(v.string()),
+      epicAppName: v.optional(v.string()),
     }),
     v.null(),
   ),
@@ -45,19 +47,23 @@ export const getGameMetaForRefresh = internalQuery({
       _id: game._id,
       rawgId: game.rawgId,
       steamAppId: game.steamAppId,
+      gogId: game.gogId,
+      epicAppName: game.epicAppName,
     };
   },
 });
 
 /**
  * Checks local cached `games` before hitting external APIs:
- * 1. Exact Steam App ID match (indexed)
+ * 1. Exact Steam App ID / GOG ID / Epic App Name match (indexed)
  * 2. Exact normalized title match (indexed)
  */
 export const findLocalGameMatch = internalQuery({
   args: {
     name: v.string(),
     steamAppId: v.optional(v.number()),
+    gogId: v.optional(v.string()),
+    epicAppName: v.optional(v.string()),
   },
   returns: v.union(
     v.object({
@@ -67,7 +73,7 @@ export const findLocalGameMatch = internalQuery({
     }),
     v.null(),
   ),
-  handler: async (ctx, { name, steamAppId }) => {
+  handler: async (ctx, { name, steamAppId, gogId, epicAppName }) => {
     if (steamAppId !== undefined) {
       const bySteam = await ctx.db
         .query("games")
@@ -75,6 +81,30 @@ export const findLocalGameMatch = internalQuery({
         .first();
       if (bySteam) {
         return { _id: bySteam._id, name: bySteam.name, rawgId: bySteam.rawgId };
+      }
+    }
+
+    const cleanGogId = gogId?.trim();
+    if (cleanGogId) {
+      const byGog = await ctx.db
+        .query("games")
+        .withIndex("by_gog_id", (q) => q.eq("gogId", cleanGogId))
+        .first();
+      if (byGog) {
+        return { _id: byGog._id, name: byGog.name, rawgId: byGog.rawgId };
+      }
+    }
+
+    const cleanEpicAppName = epicAppName?.trim();
+    if (cleanEpicAppName) {
+      const byEpic = await ctx.db
+        .query("games")
+        .withIndex("by_epic_app_name", (q) =>
+          q.eq("epicAppName", cleanEpicAppName),
+        )
+        .first();
+      if (byEpic) {
+        return { _id: byEpic._id, name: byEpic.name, rawgId: byEpic.rawgId };
       }
     }
 
@@ -107,6 +137,8 @@ export const upsertGameForUserInternal = internalMutation({
     storeMergeMode: v.optional(v.union(v.literal("merge"), v.literal("replace"))),
     status: v.optional(gameStatusValidator),
     playtimeMinutes: v.optional(v.number()),
+    gogId: v.optional(v.string()),
+    epicAppName: v.optional(v.string()),
   },
   returns: v.object({
     gameId: v.id("games"),
@@ -122,6 +154,8 @@ export const linkExistingGameForUserInternal = internalMutation({
     userId: v.id("users"),
     gameId: v.id("games"),
     steamAppId: v.optional(v.number()),
+    gogId: v.optional(v.string()),
+    epicAppName: v.optional(v.string()),
     stores: v.optional(v.array(storeIdValidator)),
     storeMergeMode: v.optional(v.union(v.literal("merge"), v.literal("replace"))),
     status: v.optional(gameStatusValidator),
@@ -132,10 +166,29 @@ export const linkExistingGameForUserInternal = internalMutation({
     alreadyOwned: v.boolean(),
   }),
   handler: async (ctx, args) => {
-    if (args.steamAppId !== undefined) {
+    const cleanGogId = args.gogId?.trim() || undefined;
+    const cleanEpicAppName = args.epicAppName?.trim() || undefined;
+
+    if (
+      args.steamAppId !== undefined ||
+      cleanGogId !== undefined ||
+      cleanEpicAppName !== undefined
+    ) {
       const game = await ctx.db.get(args.gameId);
-      if (game && game.steamAppId === undefined) {
-        await ctx.db.patch(args.gameId, { steamAppId: args.steamAppId });
+      if (game) {
+        const patch: Record<string, unknown> = {};
+        if (args.steamAppId !== undefined && game.steamAppId === undefined) {
+          patch.steamAppId = args.steamAppId;
+        }
+        if (cleanGogId !== undefined && game.gogId === undefined) {
+          patch.gogId = cleanGogId;
+        }
+        if (cleanEpicAppName !== undefined && game.epicAppName === undefined) {
+          patch.epicAppName = cleanEpicAppName;
+        }
+        if (Object.keys(patch).length > 0) {
+          await ctx.db.patch(args.gameId, patch);
+        }
       }
     }
     return await linkExistingGameToUser(ctx, {
@@ -145,6 +198,8 @@ export const linkExistingGameForUserInternal = internalMutation({
       storeMergeMode: args.storeMergeMode,
       status: args.status,
       playtimeMinutes: args.playtimeMinutes,
+      gogId: cleanGogId,
+      epicAppName: cleanEpicAppName,
     });
   },
 });
@@ -164,6 +219,10 @@ export const patchGameMetadataInternal = internalMutation({
       slug: game.slug,
       normalizedName: game.normalizedName ?? normalizeGameName(game.name),
       ...(game.steamAppId !== undefined ? { steamAppId: game.steamAppId } : {}),
+      ...(game.gogId !== undefined ? { gogId: game.gogId } : {}),
+      ...(game.epicAppName !== undefined
+        ? { epicAppName: game.epicAppName }
+        : {}),
       backgroundImage: game.backgroundImage,
       released: game.released,
       rating: game.rating,

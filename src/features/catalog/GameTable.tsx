@@ -10,7 +10,9 @@ import {
   type SortField,
   type SortOrder,
 } from "@/lib/catalog";
+import { getHeroicLaunchTargets } from "@/lib/heroic";
 import { cn } from "@/lib/utils";
+import { HeroicLaunchButton } from "./HeroicLaunchButton";
 
 interface GameTableProps {
   games: LibraryGame[];
@@ -141,11 +143,13 @@ export function GameTable({
       id: "stores",
       header: "Stores",
       nowrap: true,
-      render: (game) =>
-        game.stores.length === 0 ? (
-          <span className="text-xs text-ink-muted">—</span>
-        ) : (
-          <div className="flex flex-wrap gap-1">
+      render: (game) => {
+        if (game.stores.length === 0) {
+          return <span className="text-xs text-ink-muted">—</span>;
+        }
+        const heroicTargets = getHeroicLaunchTargets(game);
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
             {game.stores.map((store) => (
               <span
                 key={store}
@@ -163,8 +167,16 @@ export function GameTable({
                 {STORE_META[store].shortLabel}
               </span>
             ))}
+            {heroicTargets.length > 0 && (
+              <HeroicLaunchButton
+                targets={heroicTargets}
+                mode="compact"
+                stopPropagation
+              />
+            )}
           </div>
-        ),
+        );
+      },
     },
     {
       id: "status",

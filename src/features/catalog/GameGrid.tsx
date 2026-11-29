@@ -7,7 +7,9 @@ import {
   formatReleaseYear,
   type LibraryGame,
 } from "@/lib/catalog";
+import { getHeroicLaunchTargets } from "@/lib/heroic";
 import { cn } from "@/lib/utils";
+import { HeroicLaunchButton } from "./HeroicLaunchButton";
 
 interface GameGridProps {
   games: LibraryGame[];
@@ -27,11 +29,13 @@ export function GameGrid({
       {games.map((game, index) => {
         const year = formatReleaseYear(game.released);
         const playtime = formatPlaytime(game.playtimeMinutes);
+        const heroicTargets = getHeroicLaunchTargets(game);
 
         return (
-          <motion.button
+          <motion.div
             key={game._id}
-            type="button"
+            role="button"
+            tabIndex={0}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{
@@ -40,7 +44,14 @@ export function GameGrid({
               ease: [0.16, 1, 0.3, 1],
             }}
             onClick={() => onSelectGame(game._id)}
-            className="group relative flex flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-[0_14px_34px_rgba(0,0,0,0.28)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/45"
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onSelectGame(game._id);
+              }
+            }}
+            className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-[0_14px_34px_rgba(0,0,0,0.28)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/45"
           >
             {/* Cover Art */}
             <div className="relative aspect-[16/10] w-full overflow-hidden bg-surface-muted">
@@ -180,7 +191,7 @@ export function GameGrid({
                 </div>
               )}
 
-              {/* Footer: Stores + fallback Metacritic indicator */}
+              {/* Footer: Stores + Heroic quick launch */}
               {game.stores.length > 0 && (
                 <div className="mt-auto flex flex-wrap items-center gap-1.5 border-t border-border-subtle/70 pt-3">
                   {game.stores.map((store) => (
@@ -200,10 +211,18 @@ export function GameGrid({
                       {STORE_META[store].shortLabel}
                     </span>
                   ))}
+                  {heroicTargets.length > 0 && (
+                    <HeroicLaunchButton
+                      targets={heroicTargets}
+                      mode="compact"
+                      stopPropagation
+                      className="ml-auto"
+                    />
+                  )}
                 </div>
               )}
             </div>
-          </motion.button>
+          </motion.div>
         );
       })}
     </div>

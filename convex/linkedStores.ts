@@ -572,6 +572,8 @@ async function runSingleStoreSync(
     let queue: Array<{
       queryName: string;
       steamAppId?: number;
+      gogId?: string;
+      epicAppName?: string;
       playtimeMinutes?: number;
     }> = [];
 
@@ -638,6 +640,7 @@ async function runSingleStoreSync(
 
       queue = ownedGames.map((game) => ({
         queryName: game.name,
+        gogId: String(game.gogId),
       }));
     } else {
       let accessToken = linked.accessToken;
@@ -690,6 +693,7 @@ async function runSingleStoreSync(
 
       queue = ownedGames.map((game) => ({
         queryName: game.name,
+        epicAppName: game.appName,
       }));
     }
 

@@ -10,6 +10,7 @@ export interface EpicOwnedGame {
   catalogItemId: string;
   namespace: string;
   name: string;
+  appName?: string;
 }
 
 export const EPIC_CLIENT_ID = "34a02cf8f4414e29b15921876da36f9a";
@@ -229,6 +230,7 @@ export async function fetchEpicOwnedGames(
   let cursor: string | undefined;
   let pageCount = 0;
   const idsByNamespace = new Map<string, Set<string>>();
+  const appNameByItemKey = new Map<string, string>();
 
   do {
     pageCount += 1;
@@ -269,6 +271,11 @@ export async function fetchEpicOwnedGames(
         idsByNamespace.set(ns, set);
       }
       set.add(itemId);
+
+      const appName = record.appName?.trim();
+      if (appName) {
+        appNameByItemKey.set(`${ns}:${itemId}`, appName);
+      }
     }
 
     cursor = data.responseMetadata?.nextCursor;
@@ -327,6 +334,7 @@ export async function fetchEpicOwnedGames(
             catalogItemId,
             namespace: batch.namespace,
             name: title,
+            appName: appNameByItemKey.get(`${batch.namespace}:${catalogItemId}`),
           });
         }
       } catch {
