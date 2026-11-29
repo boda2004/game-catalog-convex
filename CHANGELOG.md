@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.5.0](https://github.com/boda2004/game-catalog-convex/compare/v2.4.0...v2.5.0) (2026-11-29)
+
+
+### Features
+
+* add Heroic Games Launcher deeplinking support ([#39](https://github.com/boda2004/game-catalog-convex/issues/39)) ([8713876](https://github.com/boda2004/game-catalog-convex/commit/871387693fa2e1fe968eff4a1227e4b17693cd3e))
+* make desktop left sidebar collapsible ([#37](https://github.com/boda2004/game-catalog-convex/issues/37)) ([8a51d4a](https://github.com/boda2004/game-catalog-convex/commit/8a51d4a385b383bdbf3e65359bcd1d4ab542dc96))
+
 ## [2.4.0](https://github.com/boda2004/game-catalog-convex/compare/v2.3.0...v2.4.0) (2026-11-29)
 
 
