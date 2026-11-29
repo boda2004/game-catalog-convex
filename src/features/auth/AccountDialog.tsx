@@ -1,7 +1,7 @@
 import { useStartChangeEmail } from "@convex-dev/auth/methods/email-password/react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useMutation } from "convex/react";
-import { KeyRound, Mail, ShieldCheck } from "lucide-react";
+import { KeyRound, Link2, Mail, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
@@ -15,9 +15,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/Dialog";
+import { LinkedStoresSection } from "@/features/imports/LinkedStoresSection";
 import { formatAuthError } from "./authErrors";
 
-type Tab = "password" | "email";
+type Tab = "stores" | "password" | "email";
 
 export function AccountDialog({
   open,
@@ -26,7 +27,7 @@ export function AccountDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [tab, setTab] = useState<Tab>("password");
+  const [tab, setTab] = useState<Tab>("stores");
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -56,7 +57,7 @@ export function AccountDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="max-w-md">
+      <DialogContent className={tab === "stores" ? "max-w-xl" : "max-w-md"}>
         <DialogHeader>
           <div className="flex items-center gap-3">
             <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary-soft-ink ring-1 ring-inset ring-primary/25">
@@ -64,10 +65,10 @@ export function AccountDialog({
             </div>
             <div>
               <DialogTitle className="font-display text-lg font-bold text-ink">
-                Account Security
+                Account &amp; Linked Stores
               </DialogTitle>
               <DialogDescription className="text-xs text-ink-secondary">
-                Update your password or change your login email.
+                Manage connected storefront profiles, password, or login email.
               </DialogDescription>
             </div>
           </div>
@@ -79,7 +80,14 @@ export function AccountDialog({
             onValueChange={(v) => setTab(v as Tab)}
             className="space-y-5"
           >
-            <Tabs.List className="grid grid-cols-2 rounded-xl border border-border-subtle bg-surface-subtle p-1">
+            <Tabs.List className="grid grid-cols-3 rounded-xl border border-border-subtle bg-surface-subtle p-1">
+              <Tabs.Trigger
+                value="stores"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold text-ink-muted transition-all data-[state=active]:bg-surface-elevated data-[state=active]:text-ink data-[state=active]:shadow-xs data-[state=active]:ring-1 data-[state=active]:ring-inset data-[state=active]:ring-border-subtle"
+              >
+                <Link2 className="size-3.5" />
+                Stores
+              </Tabs.Trigger>
               <Tabs.Trigger
                 value="password"
                 className="inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold text-ink-muted transition-all data-[state=active]:bg-surface-elevated data-[state=active]:text-ink data-[state=active]:shadow-xs data-[state=active]:ring-1 data-[state=active]:ring-inset data-[state=active]:ring-border-subtle"
@@ -95,6 +103,10 @@ export function AccountDialog({
                 Email
               </Tabs.Trigger>
             </Tabs.List>
+
+            <Tabs.Content value="stores" className="outline-hidden">
+              <LinkedStoresSection />
+            </Tabs.Content>
 
             <Tabs.Content value="password" className="outline-hidden">
               <form
@@ -224,7 +236,7 @@ export function AccountDialog({
 
         <DialogFooter>
           <Button variant="secondary" onClick={() => onOpenChange(false)}>
-            Cancel
+            {tab === "stores" ? "Done" : "Cancel"}
           </Button>
           {tab === "password" ? (
             <Button
@@ -235,7 +247,7 @@ export function AccountDialog({
             >
               {changingPassword ? "Updating..." : "Update password"}
             </Button>
-          ) : (
+          ) : tab === "email" ? (
             <Button
               type="submit"
               form="change-email-form"
@@ -244,7 +256,7 @@ export function AccountDialog({
             >
               {changingEmail ? "Sending..." : "Send verification link"}
             </Button>
-          )}
+          ) : null}
         </DialogFooter>
       </DialogContent>
     </Dialog>

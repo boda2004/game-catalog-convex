@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/Dialog";
 import { Spinner } from "@/components/ui/Spinner";
+import { getImportJobLabel } from "@/lib/catalog";
 import { ImportProgressView } from "./ImportProgressView";
 
 export function ImportHistoryDialog({
@@ -85,7 +86,7 @@ export function ImportHistoryDialog({
               <ImportProgressView
                 job={detail.job}
                 items={detail.items}
-                titleOverride={`${detail.job.type === "steam" ? "Steam Import" : "Bulk Import"}${detail.job.sourceLabel ? ` · ${detail.job.sourceLabel}` : ""}`}
+                titleOverride={`${getImportJobLabel(detail.job.type)}${detail.job.sourceLabel ? ` · ${detail.job.sourceLabel}` : ""}`}
               />
             )
           ) : !jobs ? (
@@ -99,8 +100,8 @@ export function ImportHistoryDialog({
               </div>
               <p className="text-sm font-semibold text-ink">No imports yet</p>
               <p className="mt-1 text-xs text-ink-muted">
-                Steam and bulk imports will appear here with full per-title
-                logs.
+                Linked store syncs and bulk imports will appear here with full
+                per-title logs.
               </p>
             </div>
           ) : (
@@ -110,6 +111,14 @@ export function ImportHistoryDialog({
                   job.total > 0
                     ? Math.round((job.completed / job.total) * 100)
                     : 100;
+                const iconTone =
+                  job.type === "steam"
+                    ? "text-sky-400"
+                    : job.type === "gog"
+                      ? "text-violet-400"
+                      : job.type === "epic"
+                        ? "text-slate-300"
+                        : "text-violet-400";
                 return (
                   <button
                     key={job._id}
@@ -120,17 +129,15 @@ export function ImportHistoryDialog({
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">
                         <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-elevated text-ink-secondary ring-1 ring-inset ring-border-subtle">
-                          {job.type === "steam" ? (
-                            <CloudDownload className="size-4 text-sky-400" />
+                          {job.type === "bulk" ? (
+                            <ListPlus className={`size-4 ${iconTone}`} />
                           ) : (
-                            <ListPlus className="size-4 text-violet-400" />
+                            <CloudDownload className={`size-4 ${iconTone}`} />
                           )}
                         </div>
                         <div className="min-w-0">
                           <p className="truncate text-sm font-bold text-ink">
-                            {job.type === "steam"
-                              ? "Steam Import"
-                              : "Bulk Import"}
+                            {getImportJobLabel(job.type)}
                             {job.sourceLabel ? ` · ${job.sourceLabel}` : ""}
                           </p>
                           <p className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-ink-muted">

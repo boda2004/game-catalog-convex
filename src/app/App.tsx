@@ -191,8 +191,8 @@ function MainContent({
               <div className="grid grid-cols-1 gap-3 pt-2 text-left sm:grid-cols-3">
                 <FeaturePill
                   icon={<CloudDownload className="size-4 text-sky-400" />}
-                  title="Steam Sync"
-                  desc="Import owned games & playtime in background chunks"
+                  title="Store Sync"
+                  desc="Link Steam, GOG & Epic to sync owned games in one click"
                 />
                 <FeaturePill
                   icon={<Layers className="size-4 text-violet-400" />}
