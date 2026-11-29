@@ -110,33 +110,69 @@
   }
 }
 
-/* Ambient backdrop subtle radiance */
-.ambient-backdrop {
-  background-image:
-    radial-gradient(
-      900px 420px at 15% -10%,
-      color-mix(in oklab, var(--color-primary) 14%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      700px 360px at 88% -8%,
-      color-mix(in oklab, #a855f7 9%, transparent),
-      transparent 70%
-    );
-}
+@layer components {
+  /* Ambient backdrop subtle radiance */
+  .ambient-backdrop {
+    background-image:
+      radial-gradient(
+        900px 420px at 15% -10%,
+        color-mix(in oklab, var(--color-primary) 14%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        700px 360px at 88% -8%,
+        color-mix(in oklab, #a855f7 9%, transparent),
+        transparent 70%
+      );
+  }
 
-:root[data-theme="light"] .ambient-backdrop {
-  background-image:
-    radial-gradient(
-      900px 420px at 15% -10%,
-      color-mix(in oklab, var(--color-primary) 7%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      700px 360px at 88% -8%,
-      color-mix(in oklab, #8b5cf6 5%, transparent),
-      transparent 70%
+  :root[data-theme="light"] .ambient-backdrop {
+    background-image:
+      radial-gradient(
+        900px 420px at 15% -10%,
+        color-mix(in oklab, var(--color-primary) 7%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        700px 360px at 88% -8%,
+        color-mix(in oklab, #8b5cf6 5%, transparent),
+        transparent 70%
+      );
+  }
+
+  .input-field {
+    @apply w-full rounded-xl border border-border-strong bg-surface-subtle/70 px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted transition-all duration-150 focus:border-primary focus:bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .skeleton-shimmer {
+    background: linear-gradient(
+      90deg,
+      var(--color-surface-subtle) 25%,
+      var(--color-surface-muted) 50%,
+      var(--color-surface-subtle) 75%
     );
+    background-size: 200% 100%;
+    animation: shimmer 1.6s ease-in-out infinite;
+  }
+
+  .popover-surface {
+    transform-origin: var(--radix-popover-content-transform-origin, var(--radix-select-content-transform-origin, var(--radix-dropdown-menu-content-transform-origin, top center)));
+  }
+
+  .popover-surface[data-state="open"] {
+    animation: popover-in 130ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .popover-surface[data-state="closed"] {
+    animation: popover-out 90ms ease-in;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .popover-surface[data-state="open"],
+    .popover-surface[data-state="closed"] {
+      animation: none;
+    }
+  }
 }
 
 /* Custom sleek scrollbars */
@@ -163,10 +199,6 @@
   background: var(--color-ink-muted);
 }
 
-.input-field {
-  @apply w-full rounded-xl border border-border-strong bg-surface-subtle/70 px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted transition-all duration-150 focus:border-primary focus:bg-surface focus:outline-hidden focus:ring-2 focus:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50;
-}
-
 @keyframes shimmer {
   0% {
     background-position: -200% 0;
@@ -174,17 +206,6 @@
   100% {
     background-position: 200% 0;
   }
-}
-
-.skeleton-shimmer {
-  background: linear-gradient(
-    90deg,
-    var(--color-surface-subtle) 25%,
-    var(--color-surface-muted) 50%,
-    var(--color-surface-subtle) 75%
-  );
-  background-size: 200% 100%;
-  animation: shimmer 1.6s ease-in-out infinite;
 }
 
 @keyframes popover-in {
@@ -206,24 +227,5 @@
   to {
     opacity: 0;
     transform: translateY(-2px) scale(0.98);
-  }
-}
-
-.popover-surface {
-  transform-origin: var(--radix-popover-content-transform-origin, var(--radix-select-content-transform-origin, var(--radix-dropdown-menu-content-transform-origin, top center)));
-}
-
-.popover-surface[data-state="open"] {
-  animation: popover-in 130ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.popover-surface[data-state="closed"] {
-  animation: popover-out 90ms ease-in;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .popover-surface[data-state="open"],
-  .popover-surface[data-state="closed"] {
-    animation: none;
   }
 }
