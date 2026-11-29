@@ -11,6 +11,7 @@ import {
   Loader2,
   Menu,
   Moon,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   Search,
@@ -67,6 +68,23 @@ const DEFAULT_VISIBLE_FIELDS = [
   "released",
 ];
 
+const SIDEBAR_STORAGE_KEY = "game-catalog-sidebar-collapsed";
+
+const SIDEBAR_SHORTCUT_LABEL =
+  typeof navigator !== "undefined" &&
+  /Mac|iPod|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
+    ? "⌘B"
+    : "Ctrl+B";
+
+function readInitialSidebarCollapsed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 export function CatalogPage({
   onOpenAccount,
 }: {
@@ -78,6 +96,9 @@ export function CatalogPage({
   const catalogTopRef = useRef<HTMLDivElement>(null);
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    readInitialSidebarCollapsed,
+  );
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showBulkDialog, setShowBulkDialog] = useState(false);
   const [showLinkedStoresDialog, setShowLinkedStoresDialog] = useState(() => {
@@ -164,13 +185,43 @@ export function CatalogPage({
 
   const debouncedSearch = useDebounce(urlState.q, 140);
 
-  // Global keyboard shortcut: Cmd/Ctrl+K or "/" focuses search
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => !prev);
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        SIDEBAR_STORAGE_KEY,
+        String(sidebarCollapsed),
+      );
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [sidebarCollapsed]);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K or "/" focuses search, Cmd/Ctrl+B toggles sidebar
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
+        return;
+      }
+
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "b"
+      ) {
+        e.preventDefault();
+        if (window.matchMedia("(min-width: 1024px)").matches) {
+          toggleSidebar();
+        } else {
+          setMobileNavOpen((prev) => !prev);
+        }
         return;
       }
 
@@ -192,7 +243,7 @@ export function CatalogPage({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [toggleSidebar]);
 
   const itemsPerPage = preferences?.itemsPerPage ?? 24;
   const viewMode = preferences?.viewMode ?? "grid";
@@ -379,10 +430,24 @@ export function CatalogPage({
 
   return (
     <div className="flex min-h-screen w-full">
-      {/* Desktop persistent left rail */}
-      <aside className="hidden w-[264px] shrink-0 border-r border-border-subtle/80 bg-surface/65 backdrop-blur-md lg:block">
-        <div className="sticky top-0 flex h-screen flex-col">
-          <CatalogSidebar {...sidebarProps} />
+      {/* Desktop collapsible left rail */}
+      <aside
+        aria-label="Library navigation sidebar"
+        aria-hidden={sidebarCollapsed}
+        inert={sidebarCollapsed}
+        className={cn(
+          "hidden shrink-0 overflow-clip bg-surface/65 backdrop-blur-md transition-[width,border-color] duration-200 ease-out lg:block",
+          sidebarCollapsed
+            ? "w-0 border-r border-transparent"
+            : "w-[264px] border-r border-border-subtle/80",
+        )}
+      >
+        <div className="sticky top-0 flex h-screen w-[264px] flex-col">
+          <CatalogSidebar
+            {...sidebarProps}
+            onCollapseDesktop={toggleSidebar}
+            collapseShortcutLabel={SIDEBAR_SHORTCUT_LABEL}
+          />
         </div>
       </aside>
 
@@ -420,6 +485,24 @@ export function CatalogPage({
             >
               <Menu className="size-5" />
             </Button>
+
+            {sidebarCollapsed && (
+              <Tooltip
+                content={`Expand sidebar (${SIDEBAR_SHORTCUT_LABEL})`}
+                side="bottom"
+              >
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  className="hidden lg:inline-flex"
+                  onClick={toggleSidebar}
+                  aria-label="Expand sidebar"
+                  aria-expanded={false}
+                >
+                  <PanelLeftOpen className="size-4" />
+                </Button>
+              </Tooltip>
+            )}
 
             {/* Spotlight Search */}
             <div className="relative flex-1 max-w-xl">

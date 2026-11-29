@@ -6,11 +6,13 @@ import {
   ListPlus,
   Loader2,
   LogOut,
+  PanelLeftClose,
   Plus,
   RefreshCw,
   UserCog,
   X,
 } from "lucide-react";
+import { Tooltip } from "@/components/ui/Tooltip";
 import {
   GAME_STATUSES,
   STATUS_META,
@@ -44,6 +46,8 @@ interface CatalogSidebarProps {
   onOpenAccount: () => void;
   onSignOut: () => void;
   onCloseMobile?: () => void;
+  onCollapseDesktop?: () => void;
+  collapseShortcutLabel?: string;
 }
 
 export function CatalogSidebar({
@@ -69,6 +73,8 @@ export function CatalogSidebar({
   onOpenAccount,
   onSignOut,
   onCloseMobile,
+  onCollapseDesktop,
+  collapseShortcutLabel,
 }: CatalogSidebarProps) {
   const sidebarStores: StoreFilter[] =
     availableStores.length > 0
@@ -97,16 +103,34 @@ export function CatalogSidebar({
           </div>
         </button>
 
-        {onCloseMobile && (
+        {onCloseMobile ? (
           <button
             type="button"
             onClick={onCloseMobile}
             aria-label="Close navigation menu"
-            className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-muted hover:text-ink"
+            className="rounded-lg p-1.5 text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink"
           >
             <X className="size-4" />
           </button>
-        )}
+        ) : onCollapseDesktop ? (
+          <Tooltip
+            content={
+              collapseShortcutLabel
+                ? `Collapse sidebar (${collapseShortcutLabel})`
+                : "Collapse sidebar"
+            }
+            side="right"
+          >
+            <button
+              type="button"
+              onClick={onCollapseDesktop}
+              aria-label="Collapse sidebar"
+              className="rounded-lg p-1.5 text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/45"
+            >
+              <PanelLeftClose className="size-4" />
+            </button>
+          </Tooltip>
+        ) : null}
       </div>
 
       {/* Scrollable Navigation Sections */}
