@@ -38,6 +38,7 @@ export interface LibraryGame {
   gameId?: Id<"games">;
   rawgId?: number;
   rawgLinkState: RawgLinkState;
+  linkConfirmed: boolean;
   name: string;
   slug: string;
   backgroundImage?: string;
@@ -284,6 +285,7 @@ export interface CatalogFilterCriteria {
   stores: StoreFilter[];
   statuses: GameStatus[];
   unlinkedOnly?: boolean;
+  unconfirmedOnly?: boolean;
   sortBy: SortField;
   sortOrder: SortOrder;
 }
@@ -303,7 +305,13 @@ export function computeFacetCounts(
   games: readonly LibraryGame[],
   criteria: Pick<
     CatalogFilterCriteria,
-    "search" | "platforms" | "genres" | "stores" | "statuses" | "unlinkedOnly"
+    | "search"
+    | "platforms"
+    | "genres"
+    | "stores"
+    | "statuses"
+    | "unlinkedOnly"
+    | "unconfirmedOnly"
   >,
 ): FacetCounts {
   const query = criteria.search.trim().toLowerCase();
@@ -319,6 +327,9 @@ export function computeFacetCounts(
 
   for (const game of games) {
     if (criteria.unlinkedOnly && game.rawgLinkState !== "unlinked") {
+      continue;
+    }
+    if (criteria.unconfirmedOnly && game.linkConfirmed) {
       continue;
     }
     if (query) {
@@ -387,6 +398,9 @@ export function filterAndSortGames(
 
   const filtered = games.filter((game) => {
     if (criteria.unlinkedOnly && game.rawgLinkState !== "unlinked") {
+      return false;
+    }
+    if (criteria.unconfirmedOnly && game.linkConfirmed) {
       return false;
     }
 

@@ -1,7 +1,7 @@
 import { useStartChangeEmail } from "@convex-dev/auth/methods/email-password/react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useMutation } from "convex/react";
-import { KeyRound, Link2, Mail, ShieldCheck } from "lucide-react";
+import { ChevronRight, KeyRound, Link2, Mail, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
@@ -16,6 +16,8 @@ import {
   DialogTitle,
 } from "@/components/ui/Dialog";
 import { LinkedStoresSection } from "@/features/imports/LinkedStoresSection";
+import { activateUnconfirmedReviewInUrl } from "@/lib/urlState";
+import { cn } from "@/lib/utils";
 import { formatAuthError } from "./authErrors";
 
 type Tab = "stores" | "password" | "email";
@@ -36,6 +38,7 @@ export function AccountDialog({
 
   const [newEmail, setNewEmail] = useState("");
   const [emailPassword, setEmailPassword] = useState("");
+  const [showAdvancedMaintenance, setShowAdvancedMaintenance] = useState(false);
 
   const changePassword = useMutation(api.auth.changePassword);
   const { startChangeEmail, pending: changingEmail } = useStartChangeEmail(
@@ -47,6 +50,7 @@ export function AccountDialog({
     setNewPassword("");
     setNewEmail("");
     setEmailPassword("");
+    setShowAdvancedMaintenance(false);
   };
 
   return (
@@ -104,8 +108,47 @@ export function AccountDialog({
               </Tabs.Trigger>
             </Tabs.List>
 
-            <Tabs.Content value="stores" className="outline-hidden">
+            <Tabs.Content value="stores" className="space-y-4 outline-hidden">
               <LinkedStoresSection />
+              <div className="border-t border-border-subtle/50 pt-2">
+                <button
+                  type="button"
+                  aria-expanded={showAdvancedMaintenance}
+                  onClick={() => setShowAdvancedMaintenance((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted/75 transition-colors hover:text-ink-secondary"
+                >
+                  <ChevronRight
+                    className={cn(
+                      "size-3 transition-transform",
+                      showAdvancedMaintenance && "rotate-90",
+                    )}
+                  />
+                  Advanced
+                </button>
+                {showAdvancedMaintenance && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle/80 bg-surface-subtle/40 px-3.5 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-ink">
+                        Manual linkage review
+                      </p>
+                      <p className="text-[11px] leading-relaxed text-ink-muted">
+                        Filter catalog to games without confirmed RAWG linkage.
+                      </p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        activateUnconfirmedReviewInUrl();
+                        reset();
+                        onOpenChange(false);
+                      }}
+                    >
+                      Open review
+                    </Button>
+                  </div>
+                )}
+              </div>
             </Tabs.Content>
 
             <Tabs.Content value="password" className="outline-hidden">

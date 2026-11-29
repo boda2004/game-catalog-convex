@@ -2,6 +2,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import {
   getEffectiveStores,
+  isExactGameNameMatch,
   mergeStores,
   normalizeGameName,
   normalizeStores,
@@ -24,6 +25,8 @@ export interface UpsertGameForUserParams {
   playtimeMinutes?: number;
   gogId?: string;
   epicAppName?: string;
+  rawgLinkState?: RawgLinkState;
+  linkConfirmed?: boolean;
   storeItem?: StoreEntitlementInput;
 }
 
@@ -44,6 +47,31 @@ export function resolveRawgLinkState(
 ): RawgLinkState {
   if (userGame.rawgLinkState) return userGame.rawgLinkState;
   return userGame.gameId ? "auto" : "unlinked";
+}
+
+export function resolveLinkConfirmed(
+  userGame: Pick<
+    Doc<"userGames">,
+    "gameId" | "rawgLinkState" | "linkConfirmed"
+  >,
+  game: Pick<Doc<"games">, "name"> | null,
+  storeItems: readonly Pick<Doc<"userStoreItems">, "storeTitle">[],
+): boolean {
+  if (userGame.linkConfirmed !== undefined) {
+    return userGame.linkConfirmed;
+  }
+  if (userGame.rawgLinkState === "manual") {
+    return true;
+  }
+  if (!game) {
+    return false;
+  }
+  if (storeItems.length > 0) {
+    return storeItems.every((item) =>
+      isExactGameNameMatch(item.storeTitle, game.name),
+    );
+  }
+  return false;
 }
 
 export function mergeStoreMetadata(
@@ -155,6 +183,7 @@ export interface ResolvedUserGameDisplay {
   gameId?: Id<"games">;
   rawgId?: number;
   rawgLinkState: RawgLinkState;
+  linkConfirmed: boolean;
   rawgName?: string;
   name: string;
   slug: string;
@@ -201,6 +230,7 @@ export function resolveUserGameDisplay(
   const custom = userGame.customMetadata;
   const storeAgg = aggregateStoreItemsMetadata(storeItems);
   const rawgLinkState = resolveRawgLinkState(userGame);
+  const linkConfirmed = resolveLinkConfirmed(userGame, game, storeItems);
 
   const name =
     custom?.name?.trim() ||
@@ -272,6 +302,7 @@ export function resolveUserGameDisplay(
     gameId: game?._id,
     rawgId: game?.rawgId,
     rawgLinkState,
+    linkConfirmed,
     rawgName: game?.name,
     name,
     slug,
@@ -488,6 +519,7 @@ export async function linkExistingGameToUser(
     gogId?: string;
     epicAppName?: string;
     rawgLinkState?: RawgLinkState;
+    linkConfirmed?: boolean;
     storeItem?: StoreEntitlementInput;
   },
 ): Promise<{
@@ -505,6 +537,18 @@ export async function linkExistingGameToUser(
   const incomingStores = normalizeStores(params.stores ?? []);
   const cleanGogId = params.gogId?.trim() || undefined;
   const cleanEpicAppName = params.epicAppName?.trim() || undefined;
+
+  let incomingConfirmed = params.linkConfirmed;
+  if (incomingConfirmed === undefined) {
+    if (params.rawgLinkState === "manual") {
+      incomingConfirmed = true;
+    } else if (params.storeItem) {
+      const gameDoc = await ctx.db.get(params.gameId);
+      incomingConfirmed = gameDoc
+        ? isExactGameNameMatch(params.storeItem.storeTitle, gameDoc.name)
+        : false;
+    }
+  }
 
   if (existingRows.length > 0) {
     const [primary, ...duplicates] = existingRows;
@@ -535,6 +579,34 @@ export async function linkExistingGameToUser(
         epicAppName: cleanEpicAppName,
         playtimeMinutes: params.playtimeMinutes,
       });
+
+      if (params.rawgLinkState === "manual") {
+        await ctx.db.patch(primary._id, {
+          rawgLinkState: "manual",
+          linkConfirmed: true,
+        });
+      } else if (incomingConfirmed === false) {
+        await ctx.db.patch(primary._id, {
+          linkConfirmed: false,
+        });
+      } else if (
+        incomingConfirmed === true &&
+        refreshedPrimary.linkConfirmed === undefined
+      ) {
+        const [gameDoc, allItems] = await Promise.all([
+          ctx.db.get(params.gameId),
+          ctx.db
+            .query("userStoreItems")
+            .withIndex("by_user_game", (q) => q.eq("userGameId", primary._id))
+            .collect(),
+        ]);
+        const computed = resolveLinkConfirmed(
+          refreshedPrimary,
+          gameDoc,
+          allItems,
+        );
+        await ctx.db.patch(primary._id, { linkConfirmed: computed });
+      }
     }
 
     return {
@@ -548,6 +620,7 @@ export async function linkExistingGameToUser(
     userId: params.userId,
     gameId: params.gameId,
     rawgLinkState: params.rawgLinkState ?? "auto",
+    linkConfirmed: incomingConfirmed ?? false,
     addedAt: Date.now(),
     stores: incomingStores,
     ...(params.status !== undefined ? { status: params.status } : {}),
@@ -591,6 +664,13 @@ export async function upsertGameForUser(
   alreadyOwned: boolean;
 }> {
   const gameId = await ensureGameDocument(ctx, params.game);
+  const linkConfirmed =
+    params.linkConfirmed ??
+    (params.rawgLinkState === "manual"
+      ? true
+      : params.storeItem
+        ? isExactGameNameMatch(params.storeItem.storeTitle, params.game.name)
+        : undefined);
   return await linkExistingGameToUser(ctx, {
     userId: params.userId,
     gameId,
@@ -600,6 +680,8 @@ export async function upsertGameForUser(
     playtimeMinutes: params.playtimeMinutes,
     gogId: params.gogId ?? params.game.gogId,
     epicAppName: params.epicAppName ?? params.game.epicAppName,
+    rawgLinkState: params.rawgLinkState,
+    linkConfirmed,
     storeItem: params.storeItem,
   });
 }
@@ -673,6 +755,7 @@ export async function upsertUnlinkedStoreGameForUser(
     userId: params.userId,
     gameId: undefined,
     rawgLinkState: "unlinked",
+    linkConfirmed: false,
     addedAt: Date.now(),
     stores: normalizeStores(params.stores),
     ...(params.storeItem.playtimeMinutes !== undefined
@@ -766,6 +849,7 @@ export async function mergeUserGameRows(
   let mergedEpicAppName = target.epicAppName;
   let mergedGameId = target.gameId;
   let mergedLinkState = target.rawgLinkState;
+  let mergedLinkConfirmed = target.linkConfirmed;
   let mergedCustom = target.customMetadata;
 
   const noteParts: string[] = [];
@@ -800,6 +884,7 @@ export async function mergeUserGameRows(
     if (!mergedGameId && source.gameId) {
       mergedGameId = source.gameId;
       mergedLinkState = source.rawgLinkState ?? "auto";
+      mergedLinkConfirmed = source.linkConfirmed;
     }
     mergedCustom = mergeCustomMetadataValues(mergedCustom, source.customMetadata);
 
@@ -861,6 +946,9 @@ export async function mergeUserGameRows(
     gameId: mergedGameId,
     rawgLinkState:
       mergedLinkState ?? (mergedGameId ? ("auto" as const) : ("unlinked" as const)),
+    ...(mergedLinkConfirmed !== undefined
+      ? { linkConfirmed: mergedLinkConfirmed }
+      : {}),
     customMetadata: mergedCustom,
     addedAt: mergedAddedAt,
     stores: mergedStores,
@@ -921,6 +1009,7 @@ export async function splitStoreItemForUser(
     userId: params.userId,
     gameId: undefined,
     rawgLinkState: "unlinked",
+    linkConfirmed: false,
     addedAt: Date.now(),
     stores: [targetItem.store],
     ...(targetItem.playtimeMinutes !== undefined

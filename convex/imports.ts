@@ -10,6 +10,7 @@ import type { Id } from "./_generated/dataModel";
 import { requireUserId } from "./lib/auth";
 import {
   importJobTypeValidator,
+  isExactGameNameMatch,
   LINKABLE_STORE_SET,
   linkableStoreValidator,
   normalizeGameName,
@@ -477,6 +478,7 @@ export const processImportChunk = internalAction({
           );
 
           if (cached) {
+            const exactMatch = isExactGameNameMatch(item.queryName, cached.name);
             const linkOutcome = await ctx.runMutation(
               internal.gamesInternal.linkExistingGameForUserInternal,
               {
@@ -487,6 +489,7 @@ export const processImportChunk = internalAction({
                 stores: args.stores,
                 storeMergeMode: "merge",
                 playtimeMinutes: item.playtimeMinutes,
+                linkConfirmed: exactMatch,
                 storeItem,
               },
             );
@@ -570,6 +573,7 @@ export const processImportChunk = internalAction({
             continue;
           }
 
+          const exactMatch = isExactGameNameMatch(item.queryName, fetched.name);
           const upsertOutcome = await ctx.runMutation(
             internal.gamesInternal.upsertGameForUserInternal,
             {
@@ -580,6 +584,7 @@ export const processImportChunk = internalAction({
               playtimeMinutes: item.playtimeMinutes,
               gogId: item.gogId,
               epicAppName: item.epicAppName,
+              linkConfirmed: exactMatch,
               storeItem,
             },
           );

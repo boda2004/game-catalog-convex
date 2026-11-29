@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   RAWG_AUTO_MATCH_THRESHOLD,
   getEffectiveStores,
+  isExactGameNameMatch,
   mergeStores,
   normalizeCoreGameName,
   normalizeGameName,
@@ -97,5 +98,24 @@ describe("title similarity matching", () => {
     expect(
       scoreTitleSimilarity("Dark Souls III", "Dark Souls II"),
     ).toBeLessThan(RAWG_AUTO_MATCH_THRESHOLD);
+  });
+
+  it("checks exact title matches after standard normalization without stripping editions", () => {
+    expect(isExactGameNameMatch("Hades", "Hades")).toBe(true);
+    expect(isExactGameNameMatch("Hades™", "hades")).toBe(true);
+    expect(
+      isExactGameNameMatch(
+        "The Witcher® 3: Wild Hunt",
+        "The Witcher 3: Wild Hunt",
+      ),
+    ).toBe(true);
+    expect(
+      isExactGameNameMatch("Control Ultimate Edition", "Control"),
+    ).toBe(false);
+    expect(
+      isExactGameNameMatch("Sid Meier's Civilization VI", "Civilization VI"),
+    ).toBe(false);
+    expect(isExactGameNameMatch("Portal 2", "Portal")).toBe(false);
+    expect(isExactGameNameMatch("", "")).toBe(false);
   });
 });

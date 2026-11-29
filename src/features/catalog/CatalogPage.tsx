@@ -2,6 +2,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import * as RadixDialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery } from "convex/react";
 import {
+  CheckCircle2,
   ChevronDown,
   Gamepad2,
   GitMerge,
@@ -15,6 +16,7 @@ import {
   PanelLeftOpen,
   Plus,
   Search,
+  ShieldAlert,
   Sun,
   Table2,
   X,
@@ -115,12 +117,16 @@ export function CatalogPage({
   const [mergeDialogIds, setMergeDialogIds] = useState<
     Id<"userGames">[] | null
   >(null);
+  const [approvingIds, setApprovingIds] = useState<Set<Id<"userGames">>>(
+    () => new Set(),
+  );
 
   const library = useQuery(api.games.getLibrary);
   const preferences = useQuery(api.games.getPreferences);
   const importJobs = useQuery(api.imports.listImportJobs);
   const linkedStores = useQuery(api.linkedStores.listLinkedStores);
   const updatePreferences = useMutation(api.games.updatePreferences);
+  const updateUserGame = useMutation(api.games.updateUserGame);
 
   // Handle OAuth / Steam OpenID redirect return query parameters
   useEffect(() => {
@@ -155,6 +161,7 @@ export function CatalogPage({
     clearStores,
     clearStatuses,
     toggleUnlinkedOnly,
+    setUnconfirmedOnly,
     clearAllFilters,
     setSort,
     setPage,
@@ -257,6 +264,31 @@ export function CatalogPage({
     );
   }, []);
 
+  const handleApproveLink = useCallback(
+    async (userGameId: Id<"userGames">, name: string) => {
+      setApprovingIds((prev) => {
+        const next = new Set(prev);
+        next.add(userGameId);
+        return next;
+      });
+      try {
+        await updateUserGame({ userGameId, linkConfirmed: true });
+        toast.success(`Approved linkage for "${name}"`);
+      } catch (error) {
+        toast.error(
+          error instanceof Error ? error.message : "Failed to approve linkage",
+        );
+      } finally {
+        setApprovingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(userGameId);
+          return next;
+        });
+      }
+    },
+    [updateUserGame],
+  );
+
   const totalPlaytimeMinutes = useMemo(
     () =>
       (library?.games ?? []).reduce(
@@ -275,6 +307,7 @@ export function CatalogPage({
         stores: urlState.stores,
         statuses: urlState.statuses,
         unlinkedOnly: urlState.unlinkedOnly,
+        unconfirmedOnly: urlState.unconfirmedOnly,
       }),
     [
       library?.games,
@@ -284,6 +317,7 @@ export function CatalogPage({
       urlState.stores,
       urlState.statuses,
       urlState.unlinkedOnly,
+      urlState.unconfirmedOnly,
     ],
   );
 
@@ -296,6 +330,7 @@ export function CatalogPage({
         stores: urlState.stores,
         statuses: urlState.statuses,
         unlinkedOnly: urlState.unlinkedOnly,
+        unconfirmedOnly: urlState.unconfirmedOnly,
         sortBy: urlState.sortBy,
         sortOrder: urlState.sortOrder,
       }),
@@ -307,6 +342,7 @@ export function CatalogPage({
       urlState.stores,
       urlState.statuses,
       urlState.unlinkedOnly,
+      urlState.unconfirmedOnly,
       urlState.sortBy,
       urlState.sortOrder,
     ],
@@ -377,6 +413,7 @@ export function CatalogPage({
     urlState.stores.length +
     urlState.statuses.length +
     (urlState.unlinkedOnly ? 1 : 0) +
+    (urlState.unconfirmedOnly ? 1 : 0) +
     (urlState.q.trim() ? 1 : 0);
 
   const sidebarProps = {
@@ -518,6 +555,21 @@ export function CatalogPage({
                 value={urlState.q}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    const cmd = urlState.q.trim().toLowerCase();
+                    if (
+                      cmd === "is:unconfirmed" ||
+                      cmd === "is:unapproved" ||
+                      cmd === "review:links"
+                    ) {
+                      e.preventDefault();
+                      setUnconfirmedOnly(true);
+                      setSearch("");
+                      searchInputRef.current?.blur();
+                      toast.info("Manual linkage review filter active");
+                      return;
+                    }
+                  }
                   if (e.key === "Escape") {
                     if (urlState.q) setSearch("");
                     searchInputRef.current?.blur();
@@ -736,6 +788,38 @@ export function CatalogPage({
               />
 
               <div ref={catalogTopRef} className="space-y-2.5">
+                {urlState.unconfirmedOnly && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3">
+                    <div className="flex items-start gap-3">
+                      <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-600 [html[data-theme='dark']_&]:text-amber-300">
+                        <ShieldAlert className="size-4" />
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-ink">
+                          <span>Manual Linkage Review</span>
+                          <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-700 [html[data-theme='dark']_&]:text-amber-200">
+                            {library.stats.unconfirmed} remaining
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-ink-secondary">
+                          Showing games whose RAWG link wasn&apos;t an exact
+                          title match or hasn&apos;t been manually approved.
+                          Approve correct matches or open a game to relink or
+                          unlink it.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setUnconfirmedOnly(false)}
+                    >
+                      <X className="size-3.5" />
+                      Exit review
+                    </Button>
+                  </div>
+                )}
+
                 <CatalogToolbar
                   viewMode={viewMode}
                   onViewModeChange={handleViewModeChange}
@@ -783,50 +867,68 @@ export function CatalogPage({
               </div>
 
               {pageGames.length === 0 ? (
-                <EmptyState
-                  icon={<Gamepad2 className="size-7" />}
-                  title={
-                    library.stats.total === 0
-                      ? "Your catalog is empty"
-                      : "No matching games"
-                  }
-                  description={
-                    library.stats.total === 0
-                      ? "Link your Steam, GOG, or Epic accounts to sync your library, paste a list of titles, or search RAWG."
-                      : "No titles match your current search or filter combination. Try loosening or clearing your filters."
-                  }
-                  action={
-                    library.stats.total === 0 ? (
-                      <>
-                        <Button
-                          variant="primary"
-                          onClick={() => setShowLinkedStoresDialog(true)}
-                        >
-                          <Link2 className="size-4" />
-                          Link &amp; Sync Stores
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          onClick={() => setShowAddDialog(true)}
-                        >
-                          <Plus className="size-4" />
-                          Add a game
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          onClick={() => setShowBulkDialog(true)}
-                        >
-                          <ListPlus className="size-4" />
-                          Bulk import
-                        </Button>
-                      </>
-                    ) : (
-                      <Button variant="primary" onClick={clearAllFilters}>
-                        Clear all filters
+                urlState.unconfirmedOnly && library.stats.unconfirmed === 0 ? (
+                  <EmptyState
+                    icon={
+                      <CheckCircle2 className="size-7 text-emerald-500" />
+                    }
+                    title="All game links confirmed"
+                    description="Every game in your library has an exact RAWG match or a manually approved linkage decision."
+                    action={
+                      <Button
+                        variant="primary"
+                        onClick={() => setUnconfirmedOnly(false)}
+                      >
+                        Exit review
                       </Button>
-                    )
-                  }
-                />
+                    }
+                  />
+                ) : (
+                  <EmptyState
+                    icon={<Gamepad2 className="size-7" />}
+                    title={
+                      library.stats.total === 0
+                        ? "Your catalog is empty"
+                        : "No matching games"
+                    }
+                    description={
+                      library.stats.total === 0
+                        ? "Link your Steam, GOG, or Epic accounts to sync your library, paste a list of titles, or search RAWG."
+                        : "No titles match your current search or filter combination. Try loosening or clearing your filters."
+                    }
+                    action={
+                      library.stats.total === 0 ? (
+                        <>
+                          <Button
+                            variant="primary"
+                            onClick={() => setShowLinkedStoresDialog(true)}
+                          >
+                            <Link2 className="size-4" />
+                            Link &amp; Sync Stores
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            onClick={() => setShowAddDialog(true)}
+                          >
+                            <Plus className="size-4" />
+                            Add a game
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            onClick={() => setShowBulkDialog(true)}
+                          >
+                            <ListPlus className="size-4" />
+                            Bulk import
+                          </Button>
+                        </>
+                      ) : (
+                        <Button variant="primary" onClick={clearAllFilters}>
+                          Clear all filters
+                        </Button>
+                      )
+                    }
+                  />
+                )
               ) : viewMode === "grid" ? (
                 <GameGrid
                   games={pageGames}
@@ -836,6 +938,9 @@ export function CatalogPage({
                   selectionMode={mergeSelectionMode}
                   selectedIds={selectedMergeIdSet}
                   onToggleSelect={toggleSelectForMerge}
+                  reviewMode={urlState.unconfirmedOnly}
+                  approvingIds={approvingIds}
+                  onApproveLink={(id, name) => void handleApproveLink(id, name)}
                 />
               ) : (
                 <GameTable
@@ -852,6 +957,9 @@ export function CatalogPage({
                   selectionMode={mergeSelectionMode}
                   selectedIds={selectedMergeIdSet}
                   onToggleSelect={toggleSelectForMerge}
+                  reviewMode={urlState.unconfirmedOnly}
+                  approvingIds={approvingIds}
+                  onApproveLink={(id, name) => void handleApproveLink(id, name)}
                 />
               )}
 

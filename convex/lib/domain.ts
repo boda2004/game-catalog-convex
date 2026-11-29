@@ -145,6 +145,17 @@ export function normalizeGameName(name: string): string {
     .trim();
 }
 
+/**
+ * Returns true when two game titles match exactly after standard normalization
+ * (stripping trademark marks, accents, case, and punctuation spacing), without
+ * stripping edition suffixes or words.
+ */
+export function isExactGameNameMatch(a: string, b: string): boolean {
+  const normA = normalizeGameName(a);
+  const normB = normalizeGameName(b);
+  return normA.length > 0 && normA === normB;
+}
+
 const EDITION_SUFFIX_PATTERN =
   /\b(?:game of the year|goty|definitive|enhanced|complete|ultimate|deluxe|standard|gold|premium|legendary|anniversary|special|collector s|collectors|directors cut|director s cut|remastered|remake|hd|edition|pc|windows|steam)\b/g;
 
