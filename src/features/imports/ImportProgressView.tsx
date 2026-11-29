@@ -1,9 +1,10 @@
 import { AlertCircle, Check, CheckCircle2, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
+import { getImportJobLabel, type ImportJobType } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 
 export interface ImportJobSummary {
-  type: "bulk" | "steam";
+  type: ImportJobType;
   status: "pending" | "running" | "completed" | "failed";
   total: number;
   completed: number;
@@ -34,13 +35,15 @@ export function ImportProgressView({
   const progressPct =
     job && job.total > 0 ? Math.round((job.completed / job.total) * 100) : 0;
 
+  const jobLabel = job ? getImportJobLabel(job.type) : "Import";
+
   const heading =
     titleOverride ??
     (job?.status === "completed"
-      ? `${job.type === "steam" ? "Steam" : "Bulk"} import complete`
+      ? `${jobLabel} complete`
       : job?.status === "failed"
-        ? `${job.type === "steam" ? "Steam" : "Bulk"} import failed`
-        : `Importing ${job?.type === "steam" ? "Steam library" : "games"}...`);
+        ? `${jobLabel} failed`
+        : `${jobLabel} in progress...`);
 
   return (
     <div className="space-y-4">

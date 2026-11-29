@@ -1,13 +1,17 @@
 import type { Id } from "../../convex/_generated/dataModel";
 import {
+  BULK_IMPORTABLE_STORES,
   GAME_STATUSES,
+  LINKABLE_STORES,
   STORE_IDS,
   type GameStatus,
+  type ImportJobType,
+  type LinkableStoreId,
   type StoreId,
 } from "../../convex/lib/domain";
 
-export { GAME_STATUSES, STORE_IDS };
-export type { GameStatus, StoreId };
+export { BULK_IMPORTABLE_STORES, GAME_STATUSES, LINKABLE_STORES, STORE_IDS };
+export type { GameStatus, ImportJobType, LinkableStoreId, StoreId };
 
 export type StoreFilter = StoreId | "no_store";
 export type SortField =
@@ -145,6 +149,20 @@ export const STORE_META: Record<StoreId, StoreMeta> = {
 export function getStoreLabel(store: StoreFilter): string {
   if (store === "no_store") return "No store";
   return STORE_META[store]?.label ?? store;
+}
+
+export function getImportJobLabel(type: ImportJobType): string {
+  switch (type) {
+    case "steam":
+      return "Steam Sync";
+    case "gog":
+      return "GOG Sync";
+    case "epic":
+      return "Epic Games Sync";
+    case "bulk":
+    default:
+      return "Bulk Import";
+  }
 }
 
 export interface StatusMeta {

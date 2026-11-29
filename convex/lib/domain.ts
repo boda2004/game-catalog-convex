@@ -28,6 +28,31 @@ export const storeIdValidator = v.union(
 
 export type StoreId = Infer<typeof storeIdValidator>;
 
+export const LINKABLE_STORES = ["steam", "gog", "epic"] as const;
+
+export const linkableStoreValidator = v.union(
+  v.literal("steam"),
+  v.literal("gog"),
+  v.literal("epic"),
+);
+
+export type LinkableStoreId = Infer<typeof linkableStoreValidator>;
+
+export const LINKABLE_STORE_SET: ReadonlySet<StoreId> = new Set(LINKABLE_STORES);
+
+export const BULK_IMPORTABLE_STORES: readonly StoreId[] = STORE_IDS.filter(
+  (store) => !LINKABLE_STORE_SET.has(store),
+);
+
+export const importJobTypeValidator = v.union(
+  v.literal("bulk"),
+  v.literal("steam"),
+  v.literal("gog"),
+  v.literal("epic"),
+);
+
+export type ImportJobType = Infer<typeof importJobTypeValidator>;
+
 export const GAME_STATUSES = [
   "backlog",
   "playing",

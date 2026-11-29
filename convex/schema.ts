@@ -1,6 +1,11 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { gameStatusValidator, storeIdValidator } from "./lib/domain";
+import {
+  gameStatusValidator,
+  importJobTypeValidator,
+  linkableStoreValidator,
+  storeIdValidator,
+} from "./lib/domain";
 
 const applicationTables = {
   // Users table - owned by the app in Convex Auth v2
@@ -67,7 +72,7 @@ const applicationTables = {
   // Durable import job progress tracking
   importJobs: defineTable({
     userId: v.id("users"),
-    type: v.union(v.literal("bulk"), v.literal("steam")),
+    type: importJobTypeValidator,
     status: v.union(
       v.literal("pending"),
       v.literal("running"),
@@ -105,6 +110,37 @@ const applicationTables = {
     error: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_job", ["jobId"]),
+
+  // Linked external storefront profiles (server-only OAuth tokens; never exposed directly)
+  linkedStoreAccounts: defineTable({
+    userId: v.id("users"),
+    store: linkableStoreValidator,
+    externalUserId: v.string(),
+    displayName: v.optional(v.string()),
+    avatarUrl: v.optional(v.string()),
+    profileUrl: v.optional(v.string()),
+    accessToken: v.optional(v.string()),
+    refreshToken: v.optional(v.string()),
+    tokenExpiresAt: v.optional(v.number()),
+    linkedAt: v.number(),
+    lastSyncedAt: v.optional(v.number()),
+    lastSyncJobId: v.optional(v.id("importJobs")),
+    lastSyncError: v.optional(v.string()),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_and_store", ["userId", "store"]),
+
+  // Short-lived CSRF states for redirect-based store linking (e.g. Steam OpenID)
+  oauthStates: defineTable({
+    nonce: v.string(),
+    userId: v.id("users"),
+    store: linkableStoreValidator,
+    returnOrigin: v.string(),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_nonce", ["nonce"])
+    .index("by_user", ["userId"]),
 };
 
 export default defineSchema({

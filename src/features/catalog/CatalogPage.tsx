@@ -1,23 +1,25 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import {
   ChevronDown,
-  CloudDownload,
   Gamepad2,
   History,
   LayoutGrid,
+  Link2,
   ListPlus,
   Loader2,
   Menu,
   Moon,
   Plus,
+  RefreshCw,
   Search,
   Sun,
   Table2,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { Button } from "@/components/ui/Button";
@@ -34,10 +36,12 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { AddGameDialog } from "@/features/imports/AddGameDialog";
 import { BulkImportDialog } from "@/features/imports/BulkImportDialog";
 import { ImportHistoryDialog } from "@/features/imports/ImportHistoryDialog";
-import { SteamImportDialog } from "@/features/imports/SteamImportDialog";
+import { LinkedStoresDialog } from "@/features/imports/LinkedStoresDialog";
 import {
+  STORE_META,
   computeFacetCounts,
   filterAndSortGames,
+  getImportJobLabel,
   type LibraryGame,
 } from "@/lib/catalog";
 import { useDebounce } from "@/lib/hooks";
@@ -76,13 +80,70 @@ export function CatalogPage({
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showBulkDialog, setShowBulkDialog] = useState(false);
-  const [showSteamDialog, setShowSteamDialog] = useState(false);
+  const [showLinkedStoresDialog, setShowLinkedStoresDialog] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (
+      params.get("linked") === "steam" || Boolean(params.get("link_error"))
+    );
+  });
   const [showImportHistory, setShowImportHistory] = useState(false);
+  const [isSyncingAll, setIsSyncingAll] = useState(false);
 
   const library = useQuery(api.games.getLibrary);
   const preferences = useQuery(api.games.getPreferences);
   const importJobs = useQuery(api.imports.listImportJobs);
+  const linkedStores = useQuery(api.linkedStores.listLinkedStores);
   const updatePreferences = useMutation(api.games.updatePreferences);
+  const syncAllLinkedStores = useAction(api.linkedStores.syncAllLinkedStores);
+
+  // Handle OAuth / Steam OpenID redirect return query parameters
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const linked = params.get("linked");
+    const linkError = params.get("link_error");
+    if (!linked && !linkError) return;
+
+    if (linked === "steam") {
+      toast.success("Steam account linked! You can now sync your library.");
+    } else if (linkError) {
+      toast.error(linkError);
+    }
+
+    params.delete("linked");
+    params.delete("link_error");
+    params.delete("link_store");
+    const qs = params.toString();
+    const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
+    window.history.replaceState(null, "", cleanUrl);
+  }, []);
+
+  const handleSyncAllLinked = useCallback(async () => {
+    setIsSyncingAll(true);
+    try {
+      const results = await syncAllLinkedStores({});
+      const started = results.filter((r) => !r.error);
+      const failed = results.filter((r) => r.error);
+      const totalGames = started.reduce((acc, r) => acc + (r.total ?? 0), 0);
+
+      if (started.length > 0) {
+        toast.success(
+          `Syncing ${started.length} ${started.length === 1 ? "store" : "stores"} (${totalGames} titles queued).`,
+        );
+      } else if (failed.length === 0) {
+        setShowLinkedStoresDialog(true);
+      }
+
+      for (const fail of failed) {
+        toast.error(`${STORE_META[fail.store].label}: ${fail.error}`);
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to sync linked stores",
+      );
+    } finally {
+      setIsSyncingAll(false);
+    }
+  }, [syncAllLinkedStores]);
 
   const {
     state: urlState,
@@ -272,6 +333,8 @@ export function CatalogPage({
     selectedStatuses: urlState.statuses,
     activeFilterCount,
     activeImportCount: runningJobs.length,
+    linkedStoreCount: linkedStores?.length ?? 0,
+    isSyncingAll,
     onClearAll: () => {
       clearAllFilters();
       setMobileNavOpen(false);
@@ -282,9 +345,13 @@ export function CatalogPage({
     onToggleStatus: (status: (typeof urlState.statuses)[number]) => {
       toggleStatus(status);
     },
-    onOpenSteamImport: () => {
+    onOpenLinkedStores: () => {
       setMobileNavOpen(false);
-      setShowSteamDialog(true);
+      setShowLinkedStoresDialog(true);
+    },
+    onSyncAllLinkedStores: () => {
+      setMobileNavOpen(false);
+      void handleSyncAllLinked();
     },
     onOpenAddGame: () => {
       setMobileNavOpen(false);
@@ -454,14 +521,34 @@ export function CatalogPage({
                       </div>
                     </div>
                   </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => setShowSteamDialog(true)}>
-                    <CloudDownload className="size-4 text-sky-400" />
+                  {(linkedStores?.length ?? 0) > 0 && (
+                    <DropdownMenuItem
+                      disabled={isSyncingAll}
+                      onSelect={() => void handleSyncAllLinked()}
+                    >
+                      <RefreshCw className="size-4 text-primary" />
+                      <div>
+                        <div className="text-sm font-semibold">
+                          Sync Linked Stores
+                        </div>
+                        <div className="text-[11px] text-ink-muted">
+                          Refresh {linkedStores?.length}{" "}
+                          {linkedStores?.length === 1 ? "store" : "stores"} in
+                          one click
+                        </div>
+                      </div>
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    onSelect={() => setShowLinkedStoresDialog(true)}
+                  >
+                    <Link2 className="size-4 text-sky-400" />
                     <div>
                       <div className="text-sm font-semibold">
-                        Import from Steam
+                        Linked Stores (Steam, GOG, Epic)
                       </div>
                       <div className="text-[11px] text-ink-muted">
-                        Sync games &amp; playtime
+                        Connect accounts &amp; sync libraries
                       </div>
                     </div>
                   </DropdownMenuItem>
@@ -470,7 +557,7 @@ export function CatalogPage({
                     <div>
                       <div className="text-sm font-semibold">Bulk Import</div>
                       <div className="text-[11px] text-ink-muted">
-                        Paste a list of game titles
+                        Paste titles for other stores
                       </div>
                     </div>
                   </DropdownMenuItem>
@@ -529,7 +616,7 @@ export function CatalogPage({
                   <div>
                     <div className="text-sm font-semibold text-ink">
                       {runningJobs.length === 1
-                        ? `${runningJobs[0].type === "steam" ? "Steam" : "Bulk"} import in progress`
+                        ? `${getImportJobLabel(runningJobs[0].type)} in progress`
                         : `${runningJobs.length} background imports running`}
                     </div>
                     {runningJobs.length === 1 && (
@@ -634,7 +721,7 @@ export function CatalogPage({
                   }
                   description={
                     library.stats.total === 0
-                      ? "Import your Steam library, paste a list of titles, or search RAWG to start building your collection."
+                      ? "Link your Steam, GOG, or Epic accounts to sync your library, paste a list of titles, or search RAWG."
                       : "No titles match your current search or filter combination. Try loosening or clearing your filters."
                   }
                   action={
@@ -642,10 +729,10 @@ export function CatalogPage({
                       <>
                         <Button
                           variant="primary"
-                          onClick={() => setShowSteamDialog(true)}
+                          onClick={() => setShowLinkedStoresDialog(true)}
                         >
-                          <CloudDownload className="size-4" />
-                          Import from Steam
+                          <Link2 className="size-4" />
+                          Link &amp; Sync Stores
                         </Button>
                         <Button
                           variant="secondary"
@@ -724,9 +811,9 @@ export function CatalogPage({
         open={showBulkDialog}
         onOpenChange={setShowBulkDialog}
       />
-      <SteamImportDialog
-        open={showSteamDialog}
-        onOpenChange={setShowSteamDialog}
+      <LinkedStoresDialog
+        open={showLinkedStoresDialog}
+        onOpenChange={setShowLinkedStoresDialog}
       />
       <ImportHistoryDialog
         open={showImportHistory}

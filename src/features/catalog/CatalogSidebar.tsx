@@ -1,12 +1,13 @@
 import {
-  CloudDownload,
   Gamepad2,
   History,
   Layers,
+  Link2,
   ListPlus,
   Loader2,
   LogOut,
   Plus,
+  RefreshCw,
   UserCog,
   X,
 } from "lucide-react";
@@ -30,10 +31,13 @@ interface CatalogSidebarProps {
   selectedStatuses: GameStatus[];
   activeFilterCount: number;
   activeImportCount: number;
+  linkedStoreCount: number;
+  isSyncingAll: boolean;
   onClearAll: () => void;
   onToggleStore: (store: StoreFilter) => void;
   onToggleStatus: (status: GameStatus) => void;
-  onOpenSteamImport: () => void;
+  onOpenLinkedStores: () => void;
+  onSyncAllLinkedStores: () => void;
   onOpenAddGame: () => void;
   onOpenBulkImport: () => void;
   onOpenImportHistory: () => void;
@@ -52,10 +56,13 @@ export function CatalogSidebar({
   selectedStatuses,
   activeFilterCount,
   activeImportCount,
+  linkedStoreCount,
+  isSyncingAll,
   onClearAll,
   onToggleStore,
   onToggleStatus,
-  onOpenSteamImport,
+  onOpenLinkedStores,
+  onSyncAllLinkedStores,
   onOpenAddGame,
   onOpenBulkImport,
   onOpenImportHistory,
@@ -222,11 +229,41 @@ export function CatalogSidebar({
             Import &amp; Sync
           </div>
           <div className="space-y-0.5">
-            <SidebarActionButton
-              icon={<CloudDownload className="size-4 text-sky-400" />}
-              label="Import from Steam"
-              onClick={onOpenSteamImport}
-            />
+            {linkedStoreCount > 0 && (
+              <button
+                type="button"
+                disabled={isSyncingAll}
+                onClick={onSyncAllLinkedStores}
+                className="flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-left text-[13px] font-semibold text-primary-soft-ink transition-colors hover:bg-primary-soft/60 disabled:opacity-60"
+              >
+                <span className="flex items-center gap-2.5">
+                  {isSyncingAll ? (
+                    <Loader2 className="size-4 animate-spin text-primary" />
+                  ) : (
+                    <RefreshCw className="size-4 text-primary" />
+                  )}
+                  <span>Sync linked stores</span>
+                </span>
+                <span className="rounded-full bg-primary-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary-soft-ink">
+                  {linkedStoreCount}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenLinkedStores}
+              className="flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-left text-[13px] font-medium text-ink-secondary transition-colors hover:bg-surface-muted/70 hover:text-ink"
+            >
+              <span className="flex items-center gap-2.5">
+                <Link2 className="size-4 text-sky-400" />
+                <span className="truncate">Linked stores</span>
+              </span>
+              {linkedStoreCount > 0 && (
+                <span className="font-mono text-[11px] tabular-nums opacity-75">
+                  {linkedStoreCount}/3
+                </span>
+              )}
+            </button>
             <SidebarActionButton
               icon={<Plus className="size-4 text-primary" />}
               label="Add single game"

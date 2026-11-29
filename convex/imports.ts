@@ -1,6 +1,5 @@
 import { v } from "convex/values";
 import {
-  action,
   internalAction,
   internalMutation,
   mutation,
@@ -10,13 +9,13 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requireUserId } from "./lib/auth";
 import {
+  importJobTypeValidator,
+  LINKABLE_STORE_SET,
   normalizeGameName,
   normalizeStores,
   storeIdValidator,
-  type StoreId,
 } from "./lib/domain";
 import { searchAndFetchBestRawgGame } from "./providers/rawg";
-import { fetchSteamOwnedGames, resolveSteamId } from "./providers/steam";
 
 const CHUNK_SIZE = 5;
 const MAX_CONCURRENCY = 2;
@@ -29,7 +28,7 @@ const importQueueItemValidator = v.object({
 
 const importJobSummaryValidator = v.object({
   _id: v.id("importJobs"),
-  type: v.union(v.literal("bulk"), v.literal("steam")),
+  type: importJobTypeValidator,
   status: v.union(
     v.literal("pending"),
     v.literal("running"),
@@ -142,7 +141,7 @@ export const getImportJobDetail = query({
 export const createImportJobInternal = internalMutation({
   args: {
     userId: v.id("users"),
-    type: v.union(v.literal("bulk"), v.literal("steam")),
+    type: importJobTypeValidator,
     total: v.number(),
     sourceLabel: v.optional(v.string()),
     defaultStores: v.optional(v.array(storeIdValidator)),
@@ -288,6 +287,15 @@ export const startBulkImport = mutation({
     }
 
     const stores = normalizeStores(args.stores ?? []);
+    const blockedStores = stores.filter((store) =>
+      LINKABLE_STORE_SET.has(store),
+    );
+    if (blockedStores.length > 0) {
+      throw new Error(
+        "Steam, GOG, and Epic games should be synced via Linked Store Accounts instead of bulk import.",
+      );
+    }
+
     const now = Date.now();
     const jobId = await ctx.db.insert("importJobs", {
       userId,
@@ -310,68 +318,6 @@ export const startBulkImport = mutation({
       stores,
       items: queue,
     });
-
-    return { jobId, total: queue.length };
-  },
-});
-
-/**
- * Fetches owned Steam library (preserving appid + playtime), then schedules durable chunked ingestion.
- */
-export const startSteamImport = action({
-  args: {
-    steamIdOrProfileUrl: v.string(),
-  },
-  returns: v.object({
-    jobId: v.id("importJobs"),
-    total: v.number(),
-  }),
-  handler: async (
-    ctx,
-    args,
-  ): Promise<{ jobId: Id<"importJobs">; total: number }> => {
-    const userId = await ctx.runQuery(internal.auth.getCurrentUserId, {});
-    if (!userId) {
-      throw new Error("Unauthorized");
-    }
-
-    const steamApiKey = process.env.STEAM_API_KEY;
-    if (!steamApiKey) {
-      throw new Error("Steam API key is not configured on the server.");
-    }
-    if (!process.env.RAWG_API_KEY) {
-      throw new Error("RAWG API key is not configured on the server.");
-    }
-
-    const steamId = await resolveSteamId(args.steamIdOrProfileUrl, steamApiKey);
-    const ownedGames = await fetchSteamOwnedGames(steamId, steamApiKey);
-
-    const queue = ownedGames.map((game) => ({
-      queryName: game.name,
-      steamAppId: game.appid,
-      playtimeMinutes: game.playtimeMinutes,
-    }));
-
-    const stores: StoreId[] = ["steam"];
-    const jobId = await ctx.runMutation(
-      internal.imports.createImportJobInternal,
-      {
-        userId,
-        type: "steam",
-        total: queue.length,
-        sourceLabel: `Steam ${steamId}`,
-        defaultStores: stores,
-      },
-    );
-
-    if (queue.length > 0) {
-      await ctx.scheduler.runAfter(0, internal.imports.processImportChunk, {
-        jobId,
-        userId,
-        stores,
-        items: queue,
-      });
-    }
 
     return { jobId, total: queue.length };
   },

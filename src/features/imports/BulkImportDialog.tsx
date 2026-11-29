@@ -14,7 +14,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/Dialog";
-import { STORE_IDS, STORE_META, type StoreId } from "@/lib/catalog";
+import {
+  BULK_IMPORTABLE_STORES,
+  STORE_META,
+  type StoreId,
+} from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 import { ImportProgressView } from "./ImportProgressView";
 
@@ -128,11 +132,15 @@ export function BulkImportDialog({
               </label>
 
               <div>
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.07em] text-ink-muted">
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.07em] text-ink-muted">
                   Mark as owned on (optional)
                 </p>
+                <p className="mb-2 text-[11px] text-ink-muted">
+                  Steam, GOG, and Epic libraries are synced via Linked Stores.
+                  Leave unselected if no store applies.
+                </p>
                 <div className="flex flex-wrap gap-1.5">
-                  {STORE_IDS.map((storeId) => {
+                  {BULK_IMPORTABLE_STORES.map((storeId) => {
                     const active = stores.includes(storeId);
                     return (
                       <button
