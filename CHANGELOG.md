@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.6.0](https://github.com/boda2004/game-catalog-convex/compare/v2.5.0...v2.6.0) (2026-11-29)
+
+
+### Features
+
+* add confirmation dialog for sidebar sync linked stores ([#40](https://github.com/boda2004/game-catalog-convex/issues/40)) ([759ad1e](https://github.com/boda2004/game-catalog-convex/commit/759ad1e6faef231639a10dd8b92dd4eaa924973d))
+* add manual RAWG relink/unlink, store metadata fallback, and game merging ([#42](https://github.com/boda2004/game-catalog-convex/issues/42)) ([2c9bba6](https://github.com/boda2004/game-catalog-convex/commit/2c9bba629459de7073c529eb8f4583edec923d42))
+
 ## [2.5.0](https://github.com/boda2004/game-catalog-convex/compare/v2.4.0...v2.5.0) (2026-11-29)
 
 
