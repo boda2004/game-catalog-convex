@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import {
   action,
+  internalAction,
   internalMutation,
   internalQuery,
   mutation,
@@ -754,6 +755,26 @@ async function runSingleStoreSync(
     throw error;
   }
 }
+
+/**
+ * Internal action to sync a single linked store for a specific user (e.g. CLI maintenance).
+ */
+export const syncLinkedStoreForUserInternal = internalAction({
+  args: {
+    userId: v.id("users"),
+    store: linkableStoreValidator,
+  },
+  returns: v.object({
+    jobId: v.id("importJobs"),
+    total: v.number(),
+  }),
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ jobId: Id<"importJobs">; total: number }> => {
+    return await runSingleStoreSync(ctx, args.userId, args.store);
+  },
+});
 
 /**
  * Syncs owned games from a single linked store account (Steam, GOG, or Epic).

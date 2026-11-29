@@ -199,18 +199,21 @@ export const syncExistingStoreItemInternal = internalMutation({
     }
 
     // Legacy migration bridge: match pre-entitlement userGames rows by gogId / epicAppName
-    if (!targetUserGame && (storeItem.gogId || storeItem.epicAppName)) {
-      const userRows = await ctx.db
+    if (!targetUserGame && storeItem.gogId) {
+      targetUserGame = await ctx.db
         .query("userGames")
-        .withIndex("by_user", (q) => q.eq("userId", userId))
-        .collect();
-      targetUserGame =
-        userRows.find(
-          (row) =>
-            (storeItem.gogId && row.gogId === storeItem.gogId) ||
-            (storeItem.epicAppName &&
-              row.epicAppName === storeItem.epicAppName),
-        ) ?? null;
+        .withIndex("by_user_and_gog_id", (q) =>
+          q.eq("userId", userId).eq("gogId", storeItem.gogId),
+        )
+        .first();
+    }
+    if (!targetUserGame && storeItem.epicAppName) {
+      targetUserGame = await ctx.db
+        .query("userGames")
+        .withIndex("by_user_and_epic_app", (q) =>
+          q.eq("userId", userId).eq("epicAppName", storeItem.epicAppName),
+        )
+        .first();
     }
 
     if (!targetUserGame) {

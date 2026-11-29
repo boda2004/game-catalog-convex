@@ -705,7 +705,9 @@ export async function upsertUnlinkedStoreGameForUser(
   const targetNormalized = normalizeGameName(params.storeItem.storeTitle);
   const existingUserGames = await ctx.db
     .query("userGames")
-    .withIndex("by_user", (q) => q.eq("userId", params.userId))
+    .withIndex("by_user_and_game", (q) =>
+      q.eq("userId", params.userId).eq("gameId", undefined),
+    )
     .collect();
 
   let matchedRow: Doc<"userGames"> | null = null;
